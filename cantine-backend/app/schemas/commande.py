@@ -1,0 +1,41 @@
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated
+
+from pydantic import BaseModel, Field
+
+from app.modeles.commande import StatutCommande, StatutPaiement, TypeCommande
+
+
+class ArticleCommandeCreation(BaseModel):
+    plat_id: int
+    quantite: int = Field(gt=0, le=100)
+
+
+class CommandeCreation(BaseModel):
+    type_commande: TypeCommande
+    articles: Annotated[list[ArticleCommandeCreation], Field(min_length=1, max_length=20)]
+    operateur: str = "SIMULATION"
+
+
+class ArticleCommandePublic(BaseModel):
+    plat_id: int
+    nom_plat: str
+    quantite: int
+    prix_unitaire: Decimal
+
+
+class CommandePublic(BaseModel):
+    id: int
+    code_ticket: str | None
+    etudiant_id: int
+    nom_etudiant: str
+    type_commande: TypeCommande
+    date_service: date
+    montant_total: Decimal
+    statut_paiement: StatutPaiement
+    statut: StatutCommande
+    valide_par: int | None
+    valide_le: datetime | None
+    cree_le: datetime
+    articles: list[ArticleCommandePublic]

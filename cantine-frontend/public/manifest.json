@@ -1,0 +1,13 @@
+{
+  "name": "Cantine",
+  "short_name": "Cantine",
+  "description": "Menus, commandes et tickets de la cantine",
+  "lang": "fr",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f5ef",
+  "theme_color": "#18332d",
+  "icons": [
+    { "src": "/icons/cantine.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

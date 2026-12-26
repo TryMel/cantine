@@ -1,0 +1,11 @@
+.env
+.venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+alembic/versions/*.pyc
+televersements/plats/*
+!televersements/plats/.gitkeep

@@ -1,0 +1,95 @@
+from datetime import date, timedelta
+from decimal import Decimal
+
+from fastapi import HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.depots import depot_plat
+from app.modeles.categorie import Categorie
+from app.modeles.plat import Plat
+from app.modeles.utilisateur import RoleUtilisateur
+from app.schemas.plat import PlatCreation, PlatModification
+
+
+def lister_plats(bdd: Session, jour: date) -> list[Plat]:
+    if jour not in (date.today(), date.today() + timedelta(days=1)):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Seuls aujourd'hui et demain sont consultables.")
+    return depot_plat.lister_disponibles(bdd, jour)
+
+
+def creer_plat(bdd: Session, personnel_id: int, donnees: PlatCreation) -> Plat:
+    if donnees.date_service not in (date.today(), date.today() + timedelta(days=1)):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "La date doit être aujourd'hui ou demain.")
+    if bdd.get(Categorie, donnees.categorie_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Catégorie introuvable.")
+    plat = Plat(
+        cree_par=personnel_id,
+        categorie_id=donnees.categorie_id,
+        nom=donnees.nom.strip(),
+        description=donnees.description,
+        url_image=donnees.url_image,
+        prix=donnees.prix,
+        date_service=donnees.date_service,
+        quantite_totale=donnees.quantite_totale,
+        quantite_restante=donnees.quantite_totale,
+        max_par_personne=donnees.max_par_personne,
+    )
+    bdd.add(plat)
+    bdd.commit()
+    bdd.refresh(plat)
+    return plat
+
+
+def modifier_plat(
+    bdd: Session,
+    plat_id: int,
+    personnel_id: int,
+    changements: PlatModification,
+    administrateur: bool = False,
+) -> Plat:
+    plat = bdd.scalar(select(Plat).where(Plat.id == plat_id).with_for_update())
+    if plat is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Plat introuvable.")
+    if plat.cree_par != personnel_id and not administrateur:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Ce plat ne vous appartient pas.")
+    valeurs = changements.model_dump(exclude_unset=True)
+    if "quantite_restante" in valeurs:
+        if valeurs["quantite_restante"] > plat.quantite_totale:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Le stock restant ne peut dépasser le stock total.")
+        if valeurs["quantite_restante"] < plat.quantite_reservee:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "Le stock restant ne peut être inférieur aux portions déjà réservées.",
+            )
+    for cle, valeur in valeurs.items():
+        setattr(plat, cle, valeur)
+    bdd.commit()
+    bdd.refresh(plat)
+    return plat
+
+
+def desactiver_plat(
+    bdd: Session, plat_id: int, personnel_id: int, administrateur: bool = False
+) -> None:
+    plat = bdd.get(Plat, plat_id)
+    if plat is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Plat introuvable.")
+    if plat.cree_par != personnel_id and not administrateur:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Ce plat ne vous appartient pas.")
+    plat.est_disponible = False
+    bdd.commit()
+
+
+def lister_categories(bdd: Session) -> list[Categorie]:
+    return list(bdd.scalars(select(Categorie).order_by(Categorie.nom)))
+
+
+def creer_categorie(bdd: Session, nom: str) -> Categorie:
+    if bdd.scalar(select(Categorie.id).where(Categorie.nom == nom.strip())) is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Cette catégorie existe déjà.")
+    categorie = Categorie(nom=nom.strip())
+    bdd.add(categorie)
+    bdd.commit()
+    bdd.refresh(categorie)
+    return categorie
