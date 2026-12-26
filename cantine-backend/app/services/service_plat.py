@@ -1,5 +1,4 @@
-from datetime import date, timedelta
-from decimal import Decimal
+﻿from datetime import date, timedelta
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -8,7 +7,6 @@ from sqlalchemy.orm import Session
 from app.depots import depot_plat
 from app.modeles.categorie import Categorie
 from app.modeles.plat import Plat
-from app.modeles.utilisateur import RoleUtilisateur
 from app.schemas.plat import PlatCreation, PlatModification
 
 
@@ -21,15 +19,21 @@ def lister_plats(bdd: Session, jour: date) -> list[Plat]:
 def creer_plat(bdd: Session, personnel_id: int, donnees: PlatCreation) -> Plat:
     if donnees.date_service not in (date.today(), date.today() + timedelta(days=1)):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "La date doit être aujourd'hui ou demain.")
+    if donnees.max_par_personne > donnees.quantite_totale:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "La limite par personne ne peut pas dépasser le nombre total de parts.",
+        )
     if bdd.get(Categorie, donnees.categorie_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Catégorie introuvable.")
     plat = Plat(
         cree_par=personnel_id,
         categorie_id=donnees.categorie_id,
         nom=donnees.nom.strip(),
-        description=donnees.description,
+        description=donnees.description.strip() if donnees.description else None,
         url_image=donnees.url_image,
         prix=donnees.prix,
+        reduction_pourcent=donnees.reduction_pourcent,
         date_service=donnees.date_service,
         quantite_totale=donnees.quantite_totale,
         quantite_restante=donnees.quantite_totale,
@@ -54,16 +58,35 @@ def modifier_plat(
     if plat.cree_par != personnel_id and not administrateur:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Ce plat ne vous appartient pas.")
     valeurs = changements.model_dump(exclude_unset=True)
+    vendues = plat.quantite_totale - plat.quantite_restante
+    nouveau_total = valeurs.get("quantite_totale", plat.quantite_totale)
+    if "quantite_totale" in valeurs and nouveau_total < vendues + plat.quantite_reservee:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Le stock total ne peut être inférieur aux parts déjà vendues ou réservées.",
+        )
     if "quantite_restante" in valeurs:
-        if valeurs["quantite_restante"] > plat.quantite_totale:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Le stock restant ne peut dépasser le stock total.")
-        if valeurs["quantite_restante"] < plat.quantite_reservee:
+        nouveau_restant = valeurs["quantite_restante"]
+        if nouveau_restant > nouveau_total:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "Le stock restant ne peut dépasser le stock total.",
+            )
+        if nouveau_restant < plat.quantite_reservee:
             raise HTTPException(
                 status.HTTP_400_BAD_REQUEST,
                 "Le stock restant ne peut être inférieur aux portions déjà réservées.",
             )
+    elif "quantite_totale" in valeurs:
+        valeurs["quantite_restante"] = nouveau_total - vendues
+    if "nom" in valeurs and valeurs["nom"] is not None:
+        valeurs["nom"] = valeurs["nom"].strip()
+    if "description" in valeurs and valeurs["description"] is not None:
+        valeurs["description"] = valeurs["description"].strip() or None
     for cle, valeur in valeurs.items():
         setattr(plat, cle, valeur)
+    if plat.quantite_restante - plat.quantite_reservee <= 0 and "est_disponible" not in valeurs:
+        plat.est_disponible = False
     bdd.commit()
     bdd.refresh(plat)
     return plat
@@ -86,9 +109,10 @@ def lister_categories(bdd: Session) -> list[Categorie]:
 
 
 def creer_categorie(bdd: Session, nom: str) -> Categorie:
-    if bdd.scalar(select(Categorie.id).where(Categorie.nom == nom.strip())) is not None:
+    propre = nom.strip()
+    if bdd.scalar(select(Categorie.id).where(Categorie.nom == propre)) is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Cette catégorie existe déjà.")
-    categorie = Categorie(nom=nom.strip())
+    categorie = Categorie(nom=propre)
     bdd.add(categorie)
     bdd.commit()
     bdd.refresh(categorie)

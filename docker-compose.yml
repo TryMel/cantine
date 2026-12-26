@@ -1,0 +1,91 @@
+﻿services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_BASE:-cantine}
+      MYSQL_USER: ${MYSQL_UTILISATEUR:-cantine_user}
+      MYSQL_PASSWORD: ${MYSQL_MOT_DE_PASSE:-cantine_secret_local}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_secret_local}
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-root_secret_local}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./cantine-backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      ENVIRONNEMENT: ${ENVIRONNEMENT:-production}
+      SECRET_JWT: ${SECRET_JWT:?Definissez SECRET_JWT (32+ caracteres)}
+      MYSQL_HOTE: mysql
+      MYSQL_PORT: 3306
+      MYSQL_UTILISATEUR: ${MYSQL_UTILISATEUR:-cantine_user}
+      MYSQL_MOT_DE_PASSE: ${MYSQL_MOT_DE_PASSE:-cantine_secret_local}
+      MYSQL_BASE: ${MYSQL_BASE:-cantine}
+      URL_FRONTEND: ${FRONTEND_PUBLIC_URL:-http://localhost:3000}
+      FRONTEND_PUBLIC_URL: ${FRONTEND_PUBLIC_URL:-http://localhost:3000}
+      BACKEND_PUBLIC_URL: ${BACKEND_PUBLIC_URL:-http://localhost:8000}
+      MODE_PAIEMENT: ${MODE_PAIEMENT:-DJAMO}
+      DJAMO_ENV: ${DJAMO_ENV:-staging}
+      DJAMO_BASE_URL: ${DJAMO_BASE_URL:-https://apibusiness-staging-civ.djamo.io}
+      DJAMO_API_KEY: ${DJAMO_API_KEY:-}
+      DJAMO_COMPANY_ID: ${DJAMO_COMPANY_ID:-}
+      DJAMO_WEBHOOK_SECRET: ${DJAMO_WEBHOOK_SECRET:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@cantine.local}
+      ADMIN_MOT_DE_PASSE: ${ADMIN_MOT_DE_PASSE:?Definissez ADMIN_MOT_DE_PASSE}
+      DAME_EMAIL: ${DAME_EMAIL:-cantine@cantine.local}
+      DAME_MOT_DE_PASSE: ${DAME_MOT_DE_PASSE:?Definissez DAME_MOT_DE_PASSE}
+    ports:
+      - "8000:8000"
+    volumes:
+      - plats_uploads:/app/televersements/plats
+
+  frontend:
+    build:
+      context: ./cantine-frontend
+      args:
+        NEXT_PUBLIC_API_URL: ${BACKEND_PUBLIC_URL:-http://localhost:8000}
+        FRONTEND_PUBLIC_URL: ${FRONTEND_PUBLIC_URL:-http://localhost:3000}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      API_URL_INTERNE: http://backend:8000
+      NEXT_PUBLIC_API_URL: ${BACKEND_PUBLIC_URL:-http://localhost:8000}
+      NEXT_PUBLIC_SITE_URL: ${FRONTEND_PUBLIC_URL:-http://localhost:3000}
+    ports:
+      - "3000:3000"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    profiles: ["proxy"]
+    depends_on:
+      - frontend
+      - backend
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    environment:
+      FRONTEND_DOMAIN: ${FRONTEND_DOMAIN:-mon-domaine.com}
+      API_DOMAIN: ${API_DOMAIN:-api.mon-domaine.com}
+
+volumes:
+  mysql_data:
+  plats_uploads:
+  caddy_data:
+  caddy_config:

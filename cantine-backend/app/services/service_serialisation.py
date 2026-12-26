@@ -1,4 +1,4 @@
-from sqlalchemy import select
+﻿from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modeles.commande import ArticleCommande, Commande
@@ -46,6 +46,11 @@ def serialiser_commandes(
             "type_commande": commande.type_commande,
             "date_service": commande.date_service,
             "montant_total": commande.montant_total,
+            "remise_parrainage": commande.remise_parrainage,
+            "est_cadeau": commande.est_cadeau,
+            "destinataire_nom": commande.destinataire_nom,
+            "destinataire_contact": commande.destinataire_contact,
+            "message_cadeau": commande.message_cadeau,
             "statut_paiement": commande.statut_paiement,
             "statut": commande.statut,
             "valide_par": commande.valide_par,

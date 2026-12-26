@@ -1,4 +1,4 @@
-import { clientApi } from "./clientApi";
+﻿import { clientApi } from "./clientApi";
 import type { Categorie, Plat } from "@/types";
 
 export async function listerPlats(dateService: string): Promise<Plat[]> {
@@ -23,6 +23,7 @@ export async function creerPlat(donnees: {
   nom: string;
   description: string;
   prix: number;
+  reduction_pourcent?: number;
   date_service: string;
   quantite_totale: number;
   max_par_personne: number;
@@ -38,7 +39,10 @@ export async function modifierPlat(
     nom?: string;
     description?: string | null;
     prix?: number;
+    reduction_pourcent?: number;
+    quantite_totale?: number;
     quantite_restante?: number;
+    max_par_personne?: number;
     est_disponible?: boolean;
     url_image?: string;
   }

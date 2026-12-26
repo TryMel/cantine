@@ -1,4 +1,5 @@
-import { clientApi } from "./clientApi";
+﻿import { clientApi } from "./clientApi";
+import type { OptionsCommande } from "./serviceCommande";
 import type { TypeCommande } from "@/types";
 
 export interface PaiementInitialisation {
@@ -15,12 +16,14 @@ export interface StatutPaiement {
 
 export async function initierPaiement(
   typeCommande: TypeCommande,
-  articles: { plat_id: number; quantite: number }[]
+  articles: { plat_id: number; quantite: number }[],
+  options: OptionsCommande = {}
 ): Promise<PaiementInitialisation> {
   const { data } = await clientApi.post<PaiementInitialisation>("/api/v1/paiements/initier", {
     type_commande: typeCommande,
     operateur: "DJAMO",
-    articles
+    articles,
+    ...options
   });
   return data;
 }

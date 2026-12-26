@@ -1,20 +1,69 @@
-@tailwind base;
+﻿@tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root { color-scheme: light; }
 * { box-sizing: border-box; }
-body { margin: 0; background: #f7f5ef; font-family: Arial, Helvetica, sans-serif; }
+
+body {
+  margin: 0;
+  background-color: #ffffff;
+  color: #18181b;
+  -webkit-font-smoothing: antialiased;
+}
+
 button, input, select, textarea { font: inherit; }
 
-@layer components {
-  .bouton-primaire { @apply rounded-2xl bg-feuille px-5 py-3 font-semibold text-white transition hover:bg-encre disabled:cursor-not-allowed disabled:opacity-55; }
-  .titre-page { @apply mt-2 text-3xl font-black tracking-tight sm:text-4xl; }
-  .etiquette { @apply text-xs font-bold uppercase tracking-[0.16em] text-feuille; }
-  .onglet { @apply rounded-full px-4 py-2 text-sm text-encre/60 transition; }
-  .onglet-actif { @apply bg-encre text-white; }
-  .champ { @apply block space-y-2 text-sm font-semibold text-encre; }
-  .champ input, .champ select, .champ textarea { @apply w-full rounded-xl border border-emerald-950/15 bg-white px-4 py-3 font-normal outline-none transition focus:border-feuille focus:ring-2 focus:ring-feuille/20; }
-  .message-erreur { @apply rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800; }
-  .message-succes { @apply rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
+
+@layer components {
+  .carte {
+    @apply rounded-2xl border border-bord bg-white;
+  }
+  .bouton-primaire {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-safran px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#AE3F19] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .bouton-sombre {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-encre px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#27272A] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .bouton-basilic {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-basilic px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#18613C] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .bouton-contour {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-bord bg-white px-5 py-3 text-sm font-semibold text-encre transition hover:bg-sable active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .titre-page {
+    @apply text-2xl font-extrabold tracking-tight text-encre sm:text-3xl;
+  }
+  .etiquette {
+    @apply text-xs font-bold uppercase tracking-wider text-safran;
+  }
+  .onglet {
+    @apply inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold text-encre/65 transition hover:text-encre;
+  }
+  .onglet-actif {
+    @apply bg-encre text-white hover:text-white;
+  }
+  .champ {
+    @apply block space-y-1.5 text-sm font-semibold text-encre;
+  }
+  .champ input, .champ select, .champ textarea {
+    @apply w-full rounded-xl border border-bord bg-white px-3.5 py-2.5 text-sm font-normal text-encre outline-none transition placeholder:text-encre/35 focus:border-safran focus:ring-2 focus:ring-safran/15;
+  }
+  .message-erreur {
+    @apply rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-900;
+  }
+  .message-succes {
+    @apply rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900;
+  }
+  .squelette {
+    @apply animate-pulse rounded-xl bg-sable;
+  }
+}
+
+.tabular-nums { font-variant-numeric: tabular-nums; }

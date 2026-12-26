@@ -1,82 +1,77 @@
-import { FormEvent, useEffect, useState } from "react";
+﻿import { FormEvent, useEffect, useState } from "react";
 
 import { Coquille } from "@/composants/Coquille";
 import { EtatChargement } from "@/composants/EtatChargement";
-import { enregistrerReversement, listerPaiements, listerUtilisateurs } from "@/services/serviceAdmin";
+import { IconeCantine } from "@/composants/IconeCantine";
+import { utiliserMagasinToast } from "@/magasins/magasinToast";
 import { messageErreur } from "@/services/clientApi";
-import type { Utilisateur } from "@/types";
+import { enregistrerReversement, listerPaiements, listerUtilisateurs, rembourserPaiement, telechargerExportPaiements } from "@/services/serviceAdmin";
+import type { PaiementAdmin, Utilisateur } from "@/types";
 import { formaterMonnaie } from "@/utilitaires/aides/formatMonnaie";
 
-interface PaiementResume {
-  id: number;
-  montant: string;
-  statut: string;
-  operateur: string;
-  reference_operateur: string;
-}
-
 export default function TransactionsAdmin() {
-  const [paiements, definirPaiements] = useState<PaiementResume[]>([]);
+  const notifier = utiliserMagasinToast((etat) => etat.notifier);
+  const [paiements, definirPaiements] = useState<PaiementAdmin[]>([]);
   const [dames, definirDames] = useState<Utilisateur[]>([]);
   const [personnelId, definirPersonnelId] = useState("");
   const [montant, definirMontant] = useState("");
   const [description, definirDescription] = useState("Reversement cantine");
   const [erreur, definirErreur] = useState("");
-  const [succes, definirSucces] = useState("");
   const [chargement, definirChargement] = useState(true);
 
+  async function charger() {
+    const [listeP, listeD] = await Promise.all([listerPaiements(), listerUtilisateurs("DAME_CANTINE")]);
+    definirPaiements(listeP); definirDames(listeD);
+    if (listeD[0] && !personnelId) definirPersonnelId(String(listeD[0].id));
+  }
   useEffect(() => {
-    void Promise.all([
-      listerPaiements(),
-      listerUtilisateurs("DAME_CANTINE")
-    ]).then(([listePaiements, listeDames]) => {
-      definirPaiements(listePaiements);
-      definirDames(listeDames);
-      if (listeDames[0]) definirPersonnelId(String(listeDames[0].id));
-    }).catch((cause: unknown) => definirErreur(messageErreur(cause))).finally(() => definirChargement(false));
+    void charger().catch((cause: unknown) => definirErreur(messageErreur(cause))).finally(() => definirChargement(false));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function soumettre(evenement: FormEvent<HTMLFormElement>) {
-    evenement.preventDefault();
-    definirErreur("");
-    definirSucces("");
-    try {
-      await enregistrerReversement({
-        personnel_id: Number(personnelId),
-        montant: Number(montant),
-        description
-      });
-      definirSucces("Le reversement a été enregistré.");
-      definirMontant("");
-    } catch (cause) {
-      definirErreur(messageErreur(cause));
-    }
+  async function soumettre(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault(); definirErreur("");
+    try { await enregistrerReversement({ personnel_id: Number(personnelId), montant: Number(montant), description }); definirMontant(""); notifier("Reversement enregistré", "succes"); }
+    catch (cause) { definirErreur(messageErreur(cause)); }
+  }
+  async function rembourser(p: PaiementAdmin) {
+    if (!window.confirm(`Rembourser ${formaterMonnaie(p.montant)} sur ${p.reference_operateur} ?`)) return;
+    try { await rembourserPaiement(p.id); notifier("Remboursement effectué", "succes"); await charger(); }
+    catch (cause) { definirErreur(messageErreur(cause)); }
+  }
+  async function exporter() {
+    try { await telechargerExportPaiements(); notifier("Export CSV téléchargé", "info"); }
+    catch (cause) { definirErreur(messageErreur(cause)); }
   }
 
   return (
     <Coquille>
-      <p className="etiquette">Finance</p><h1 className="titre-page">Transactions</h1>
-      <section className="mt-6 rounded-3xl bg-white p-6">
-        <h2 className="text-xl font-bold">Enregistrer un reversement</h2>
-        <form className="mt-4 grid gap-4 sm:grid-cols-3" onSubmit={(evenement) => void soumettre(evenement)}>
-          <label className="champ">Compte cantine<select onChange={(e) => definirPersonnelId(e.target.value)} required value={personnelId}><option value="">Choisir…</option>{dames.map((dame) => <option key={dame.id} value={dame.id}>{dame.nom_complet}</option>)}</select></label>
-          <label className="champ">Montant<input min="1" onChange={(e) => definirMontant(e.target.value)} required type="number" value={montant} /></label>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h1 className="titre-page flex items-center gap-2"><IconeCantine nom="carte" taille={30} /> Finance & paiements</h1>
+        <button className="bouton-contour !px-4 !py-2 text-xs" onClick={() => void exporter()} type="button"><IconeCantine nom="export" taille={16} /> Exporter CSV</button>
+      </div>
+      <section className="carte mt-5 p-5">
+        <h2 className="flex items-center gap-2 font-bold"><IconeCantine nom="solde" taille={20} /> Enregistrer un reversement</h2>
+        <form className="mt-3 grid gap-3 sm:grid-cols-3" onSubmit={(e) => void soumettre(e)}>
+          <label className="champ">Cantine<select onChange={(e) => definirPersonnelId(e.target.value)} required value={personnelId}><option value="">Choisir…</option>{dames.map((d) => <option key={d.id} value={d.id}>{d.nom_complet}</option>)}</select></label>
+          <label className="champ">Montant (FCFA)<input min="1" onChange={(e) => definirMontant(e.target.value)} required type="number" value={montant} /></label>
           <label className="champ">Description<input onChange={(e) => definirDescription(e.target.value)} required value={description} /></label>
-          <button className="bouton-primaire sm:col-span-3" disabled={!dames.length} type="submit">Enregistrer le reversement</button>
+          <button className="bouton-primaire sm:col-span-3" disabled={!dames.length} type="submit">Valider le reversement</button>
         </form>
-        {erreur && <p className="message-erreur mt-4">{erreur}</p>}
-        {succes && <p className="message-succes mt-4">{succes}</p>}
+        {erreur && <p className="message-erreur mt-3">{erreur}</p>}
       </section>
-      <h2 className="mt-9 text-xl font-bold">Paiements étudiants</h2>
-      {chargement ? <div className="mt-4"><EtatChargement /></div> : (
-        <div className="mt-4 divide-y divide-emerald-950/10 rounded-3xl bg-white px-5">
-          {paiements.map((paiement) => (
-            <div className="flex flex-wrap justify-between gap-3 py-4" key={paiement.id}>
-              <div><p className="font-mono text-sm">{paiement.reference_operateur}</p><p className="text-xs text-encre/55">{paiement.operateur} · {paiement.statut}</p></div>
-              <span className="font-bold">{formaterMonnaie(paiement.montant)}</span>
+      <h2 className="mt-8 text-lg font-extrabold">Paiements ({paiements.length})</h2>
+      {chargement ? <div className="mt-3"><EtatChargement nombre={4} variante="liste" /></div> : (
+        <div className="carte mt-3 divide-y divide-bord px-5">
+          {paiements.length === 0 ? <p className="py-6 text-sm text-encre/60">Aucun paiement.</p> : paiements.map((p) => (
+            <div className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-sm" key={p.id}>
+              <div><p className="font-mono text-xs font-bold">{p.reference_operateur}</p><p className="text-xs text-encre/55">{p.operateur} · {p.statut_djamo ?? p.statut}</p></div>
+              <div className="flex items-center gap-3">
+                <span className="font-mono font-bold tabular-nums">{formaterMonnaie(p.montant)}</span>
+                {p.operateur === "DJAMO" && p.statut_djamo === "paid" && <button className="rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-semibold text-corail hover:bg-rose-50" onClick={() => void rembourser(p)} type="button">Rembourser</button>}
+              </div>
             </div>
           ))}
-          {paiements.length === 0 && <p className="py-5 text-sm text-encre/60">Aucun paiement.</p>}
         </div>
       )}
     </Coquille>

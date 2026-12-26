@@ -1,5 +1,5 @@
-import secrets
-from datetime import datetime, timezone
+﻿import secrets
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from fastapi import HTTPException, status
@@ -28,6 +28,10 @@ _STATUTS_TERMINAUX = {
 }
 
 
+def _maintenant_utc() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 def _reference_unique() -> str:
     return f"CANT-{secrets.token_urlsafe(18)}"
 
@@ -50,7 +54,7 @@ def simuler_paiement(
         reference_externe=reference,
         statut=StatutTransaction.REUSSI,
         statut_djamo="paid",
-        paye_le=datetime.now(timezone.utc).replace(tzinfo=None),
+        paye_le=_maintenant_utc(),
     )
 
 
@@ -88,10 +92,44 @@ def _liberer_reservation(bdd: Session, commande: Commande) -> None:
     for plat in plats:
         quantite = quantites[plat.id]
         if plat.quantite_reservee < quantite:
-            raise HTTPException(
-                status.HTTP_409_CONFLICT, "La quantité réservée du plat est incohérente."
+            plat.quantite_reservee = 0
+        else:
+            plat.quantite_reservee -= quantite
+
+
+def liberer_reservations_expirees(bdd: Session, delai_minutes: int = 60) -> int:
+    limite = _maintenant_utc() - timedelta(minutes=delai_minutes)
+    commandes = list(
+        bdd.scalars(
+            select(Commande)
+            .where(
+                Commande.statut == StatutCommande.ATTENTE_PAIEMENT,
+                Commande.cree_le < limite,
             )
-        plat.quantite_reservee -= quantite
+            .order_by(Commande.id)
+            .limit(50)
+            .with_for_update()
+        )
+    )
+    if not commandes:
+        return 0
+    nb_liberees = 0
+    for commande in commandes:
+        paiement = bdd.scalar(
+            select(Paiement).where(Paiement.commande_id == commande.id).with_for_update()
+        )
+        if paiement is not None and paiement.statut_djamo in _STATUTS_TERMINAUX:
+            continue
+        _liberer_reservation(bdd, commande)
+        commande.statut = StatutCommande.ANNULE
+        commande.statut_paiement = StatutPaiement.ECHOUE
+        if paiement is not None:
+            paiement.statut = StatutTransaction.ECHOUE
+            paiement.statut_djamo = "dropped"
+        nb_liberees += 1
+    if nb_liberees:
+        bdd.commit()
+    return nb_liberees
 
 
 def _evenement_paye(
@@ -143,7 +181,7 @@ def _evenement_paye(
             commande_id=commande.id,
             type_transaction=TypeTransaction.CREDIT_EN_ATTENTE,
             montant=paiement.montant,
-            description=f"Paiement Djamo de la commande {commande.id}",
+            description=f"Paiement Djamo de la commande #{commande.id}",
         )
     )
     for _ in range(10):
@@ -159,7 +197,7 @@ def _evenement_paye(
     commande.statut_paiement = StatutPaiement.PAYE
     paiement.statut = StatutTransaction.REUSSI
     paiement.statut_djamo = "paid"
-    paiement.paye_le = datetime.now(timezone.utc).replace(tzinfo=None)
+    paiement.paye_le = _maintenant_utc()
 
 
 def traiter_evenement_djamo(bdd: Session, evenement: dict[str, object]) -> str:
@@ -356,13 +394,15 @@ async def rembourser_paiement_djamo(
         or paiement.statut_djamo != "paid"
         or not paiement.id_charge_djamo
     ):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Seul un paiement Djamo confirmé peut être remboursé.")
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Seul un paiement Djamo confirmé peut être remboursé."
+        )
     commande = bdd.scalar(
         select(Commande).where(Commande.id == paiement.commande_id).with_for_update()
     )
     if commande is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Commande introuvable.")
-    _, plats = _articles_et_plats_verrouilles(bdd, commande.id)
+    articles, plats = _articles_et_plats_verrouilles(bdd, commande.id)
     portefeuille = bdd.scalar(
         select(PortefeuilleCantine)
         .where(PortefeuilleCantine.personnel_id == plats[0].cree_par)
@@ -371,30 +411,48 @@ async def rembourser_paiement_djamo(
     if portefeuille is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Portefeuille de cantine introuvable.")
     montant = Decimal(paiement.montant)
-    if commande.statut == StatutCommande.ATTENTE:
+    if commande.statut == StatutCommande.EN_ATTENTE:
         if portefeuille.solde_en_attente < montant:
-            raise HTTPException(status.HTTP_409_CONFLICT, "Solde en attente insuffisant pour le remboursement.")
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "Solde en attente insuffisant pour le remboursement."
+            )
     elif commande.statut == StatutCommande.SERVI:
         if portefeuille.solde_valide < montant:
-            raise HTTPException(status.HTTP_409_CONFLICT, "Solde disponible insuffisant pour le remboursement.")
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "Solde disponible insuffisant pour le remboursement."
+            )
     else:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Le statut de commande ne permet pas ce remboursement.")
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Le statut de commande ne permet pas ce remboursement."
+        )
 
     resultat = await rembourser_charge_djamo(paiement.id_charge_djamo)
     if resultat.get("status") != "refunded":
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Djamo n'a pas confirmé le remboursement complet.")
-    if commande.statut == StatutCommande.ATTENTE:
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, "Djamo n'a pas confirmé le remboursement complet."
+        )
+    if commande.statut == StatutCommande.EN_ATTENTE:
         portefeuille.solde_en_attente -= montant
         commande.statut = StatutCommande.ANNULE
+        quantites: dict[int, int] = {}
+        for article in articles:
+            quantites[article.plat_id] = quantites.get(article.plat_id, 0) + article.quantite
+        for plat in plats:
+            plat.quantite_restante = min(
+                plat.quantite_totale, plat.quantite_restante + quantites[plat.id]
+            )
+            if plat.quantite_restante > plat.quantite_reservee:
+                plat.est_disponible = True
     else:
         portefeuille.solde_valide -= montant
+    commande.statut_paiement = StatutPaiement.REMBOURSE
     bdd.add(
         TransactionPortefeuille(
             portefeuille_id=portefeuille.id,
             commande_id=commande.id,
             type_transaction=TypeTransaction.DEBIT_REMBOURSEMENT,
             montant=montant,
-            description=f"Remboursement Djamo de la commande {commande.id}",
+            description=f"Remboursement Djamo de la commande #{commande.id}",
         )
     )
     paiement.statut = StatutTransaction.REMBOURSE

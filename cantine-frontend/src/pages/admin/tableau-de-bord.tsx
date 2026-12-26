@@ -1,57 +1,36 @@
-import Link from "next/link";
+﻿import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { Coquille } from "@/composants/Coquille";
 import { EtatChargement } from "@/composants/EtatChargement";
-import { listerPaiements, listerUtilisateurs } from "@/services/serviceAdmin";
+import { IconeCantine } from "@/composants/IconeCantine";
 import { messageErreur } from "@/services/clientApi";
-import type { Utilisateur } from "@/types";
-
-interface PaiementResume {
-  id: number;
-  montant: string;
-  statut: string;
-  operateur: string;
-}
+import { obtenirResumeAdmin } from "@/services/serviceAdmin";
+import type { ResumeAdmin } from "@/types";
+import { formaterMonnaie } from "@/utilitaires/aides/formatMonnaie";
 
 export default function TableauDeBordAdmin() {
-  const [utilisateurs, definirUtilisateurs] = useState<Utilisateur[]>([]);
-  const [paiements, definirPaiements] = useState<PaiementResume[]>([]);
+  const [resume, definirResume] = useState<ResumeAdmin | null>(null);
   const [erreur, definirErreur] = useState("");
-
-  useEffect(() => {
-    void Promise.all([listerUtilisateurs(), listerPaiements()])
-      .then(([listeUtilisateurs, listePaiements]) => {
-        definirUtilisateurs(listeUtilisateurs);
-        definirPaiements(listePaiements);
-      })
-      .catch((cause: unknown) => definirErreur(messageErreur(cause)));
-  }, []);
+  useEffect(() => { void obtenirResumeAdmin().then(definirResume).catch((cause: unknown) => definirErreur(messageErreur(cause))); }, []);
 
   return (
     <Coquille>
-      <p className="etiquette">Administration</p><h1 className="titre-page">Vue d&apos;ensemble</h1>
-      {erreur && <p className="message-erreur mt-5">{erreur}</p>}
-      {utilisateurs.length === 0 && !erreur ? <div className="mt-6"><EtatChargement /></div> : (
-        <div className="mt-7 grid gap-4 sm:grid-cols-3">
-          <Statistique titre="Comptes" valeur={String(utilisateurs.length)} />
-          <Statistique titre="Étudiants actifs" valeur={String(utilisateurs.filter((u) => u.role === "ETUDIANT" && u.est_actif).length)} />
-          <Statistique titre="Paiements enregistrés" valeur={String(paiements.length)} />
+      <h1 className="titre-page flex items-center gap-2"><IconeCantine nom="stats" taille={30} /> Vue d&apos;ensemble</h1>
+      {erreur && <p className="message-erreur mt-4">{erreur}</p>}
+      {!resume ? <div className="mt-5"><EtatChargement nombre={3} variante="kpi" /></div> : (
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <article className="rounded-2xl bg-encre p-5 text-white"><p className="flex items-center gap-1.5 text-xs text-white/70"><IconeCantine nom="carte" taille={15} /> Volume encaissé</p><p className="mt-2 font-mono text-2xl font-bold tabular-nums">{formaterMonnaie(resume.volume_paye)}</p></article>
+          <article className="carte p-5"><p className="flex items-center gap-1.5 text-xs text-encre/60"><IconeCantine nom="ecole" taille={15} /> Établissements</p><p className="mt-2 font-mono text-2xl font-extrabold tabular-nums">{resume.nb_etablissements ?? 0}</p></article>
+          <article className="carte p-5"><p className="flex items-center gap-1.5 text-xs text-encre/60"><IconeCantine nom="etudiant" taille={15} /> Étudiants actifs</p><p className="mt-2 font-mono text-2xl font-extrabold tabular-nums">{resume.nb_etudiants_actifs}</p></article>
+          <article className="carte p-5"><p className="flex items-center gap-1.5 text-xs text-encre/60"><IconeCantine nom="valider" taille={15} /> Tickets servis</p><p className="mt-2 font-mono text-2xl font-extrabold tabular-nums">{resume.nb_commandes_servies}</p><p className="mt-1 text-[11px] text-encre/55">{resume.nb_commandes_attente} en attente</p></article>
         </div>
       )}
-      <div className="mt-8 grid gap-4 sm:grid-cols-3">
-        <LinkAction href="/admin/utilisateurs" titre="Gérer les utilisateurs" />
-        <LinkAction href="/admin/transactions" titre="Paiements et reversements" />
-        <LinkAction href="/admin/parametres" titre="Configurer la réservation" />
+      <div className="mt-6 grid gap-3 sm:grid-cols-3">
+        <Link className="carte p-5 transition hover:border-safran/40" href="/admin/utilisateurs"><IconeCantine nom="ecole" taille={28} /><h2 className="mt-2 font-bold">Écoles & comptes</h2><p className="text-xs text-encre/60">Recensement idcantine & idetudiant</p></Link>
+        <Link className="carte p-5 transition hover:border-safran/40" href="/admin/transactions"><IconeCantine nom="carte" taille={28} /><h2 className="mt-2 font-bold">Paiements & reversements</h2><p className="text-xs text-encre/60">Export CSV et remboursements</p></Link>
+        <Link className="carte p-5 transition hover:border-safran/40" href="/admin/parametres"><IconeCantine nom="reglages" taille={28} /><h2 className="mt-2 font-bold">Paramètres & audit</h2><p className="text-xs text-encre/60">Heure limite J-1 et catégories</p></Link>
       </div>
     </Coquille>
   );
-}
-
-function Statistique({ titre, valeur }: { titre: string; valeur: string }) {
-  return <article className="rounded-3xl bg-white p-5"><p className="text-sm text-encre/55">{titre}</p><p className="mt-3 text-3xl font-black">{valeur}</p></article>;
-}
-
-function LinkAction({ href, titre }: { href: string; titre: string }) {
-  return <Link className="rounded-3xl bg-white p-6 font-bold hover:text-feuille" href={href}>{titre} →</Link>;
 }

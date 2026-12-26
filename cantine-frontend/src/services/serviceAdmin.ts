@@ -1,5 +1,23 @@
-import { clientApi } from "./clientApi";
-import type { RoleUtilisateur, TransactionPortefeuille, Utilisateur } from "@/types";
+﻿import { clientApi } from "./clientApi";
+import type {
+  EntreeAudit,
+  EtablissementAdmin,
+  PaiementAdmin,
+  ResumeAdmin,
+  RoleUtilisateur,
+  TransactionPortefeuille,
+  Utilisateur
+} from "@/types";
+
+export async function obtenirResumeAdmin(): Promise<ResumeAdmin> {
+  const { data } = await clientApi.get<ResumeAdmin>("/api/v1/admin/resume");
+  return data;
+}
+
+export async function listerEtablissementsAdmin(): Promise<EtablissementAdmin[]> {
+  const { data } = await clientApi.get<EtablissementAdmin[]>("/api/v1/admin/etablissements");
+  return data;
+}
 
 export async function listerUtilisateurs(role?: RoleUtilisateur): Promise<Utilisateur[]> {
   const { data } = await clientApi.get<Utilisateur[]>("/api/v1/admin/utilisateurs", {
@@ -43,15 +61,28 @@ export async function modifierEtatAchatsDirects(actif: boolean): Promise<void> {
   await clientApi.put("/api/v1/admin/achats-directs", { actif });
 }
 
-export async function listerPaiements(): Promise<{
-  id: number;
-  montant: string;
-  statut: string;
-  operateur: string;
-  reference_operateur: string;
-}[]> {
-  const { data } = await clientApi.get("/api/v1/admin/paiements");
+export async function listerPaiements(): Promise<PaiementAdmin[]> {
+  const { data } = await clientApi.get<PaiementAdmin[]>("/api/v1/admin/paiements");
   return data;
+}
+
+export async function rembourserPaiement(idPaiement: number): Promise<{ statut: string; reference: string }> {
+  const { data } = await clientApi.post<{ statut: string; reference: string }>(
+    `/api/v1/admin/paiements/${idPaiement}/rembourser`
+  );
+  return data;
+}
+
+export async function telechargerExportPaiements(): Promise<void> {
+  const reponse = await clientApi.get<Blob>("/api/v1/admin/export-paiements", {
+    responseType: "blob"
+  });
+  const url = URL.createObjectURL(reponse.data);
+  const lien = document.createElement("a");
+  lien.href = url;
+  lien.download = "paiements-cantine.csv";
+  lien.click();
+  URL.revokeObjectURL(url);
 }
 
 export async function enregistrerReversement(donnees: {
@@ -60,5 +91,10 @@ export async function enregistrerReversement(donnees: {
   description: string;
 }): Promise<TransactionPortefeuille> {
   const { data } = await clientApi.post<TransactionPortefeuille>("/api/v1/admin/reversements", donnees);
+  return data;
+}
+
+export async function listerJournauxAudit(): Promise<EntreeAudit[]> {
+  const { data } = await clientApi.get<EntreeAudit[]>("/api/v1/admin/journaux-audit");
   return data;
 }

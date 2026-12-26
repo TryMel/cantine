@@ -1,26 +1,29 @@
+﻿import type { GetServerSideProps } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import type { GetServerSideProps } from "next";
+import { useMemo, useState } from "react";
 
 import { DonneesStructurees } from "@/components/DonneesStructurees/DonneesStructurees";
 import { Seo } from "@/components/Seo/Seo";
+import { IconeCantine } from "@/composants/IconeCantine";
 import { formaterMonnaie } from "@/utilitaires/aides/formatMonnaie";
 
 interface PlatPublic {
   id: number;
+  categorie_id: number;
+  nom_categorie?: string | null;
   nom: string;
   description: string | null;
   url_image: string | null;
   prix: string | number;
+  reduction_pourcent?: number;
+  prix_final?: string | number | null;
   date_service: string;
   quantite_restante: number;
   est_disponible: boolean;
 }
 
-interface Proprietes {
-  plats: PlatPublic[];
-  erreur: string | null;
-}
+interface Proprietes { plats: PlatPublic[]; erreur: string | null; }
 
 const adresseApi = process.env.API_URL_INTERNE ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const adresseSite = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
@@ -29,95 +32,108 @@ export const getServerSideProps: GetServerSideProps<Proprietes> = async ({ res }
   res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
   try {
     const reponse = await fetch(`${adresseApi}/api/v1/public/menu`);
-    if (!reponse.ok) {
-      return { props: { plats: [], erreur: "Le menu est momentanément indisponible." } };
-    }
-    const plats = await reponse.json() as PlatPublic[];
-    return { props: { plats, erreur: null } };
+    if (!reponse.ok) return { props: { plats: [], erreur: "Le menu est momentanément indisponible." } };
+    return { props: { plats: (await reponse.json()) as PlatPublic[], erreur: null } };
   } catch {
     return { props: { plats: [], erreur: "Le menu est momentanément indisponible." } };
   }
 };
 
 export default function MenuPublic({ plats, erreur }: Proprietes) {
+  const [recherche, definirRecherche] = useState("");
+  const [categorieActive, definirCategorieActive] = useState("TOUTES");
+
+  const categories = useMemo(
+    () => Array.from(new Set(plats.map((p) => p.nom_categorie).filter((n): n is string => Boolean(n)))),
+    [plats]
+  );
+
+  const platsFiltres = useMemo(() => {
+    const terme = recherche.trim().toLowerCase();
+    return plats.filter((plat) => {
+      const okCat = categorieActive === "TOUTES" || plat.nom_categorie === categorieActive;
+      const okTexte = !terme || plat.nom.toLowerCase().includes(terme) || (plat.description ?? "").toLowerCase().includes(terme);
+      return okCat && okTexte;
+    });
+  }, [plats, recherche, categorieActive]);
+
   const menuStructure = {
     "@context": "https://schema.org",
     "@type": "Menu",
     name: "Menu de la cantine",
     url: new URL("/menu-public", adresseSite).toString(),
     hasMenuItem: plats.map((plat) => ({
-      "@type": "MenuItem",
-      name: plat.nom,
-      description: plat.description ?? "",
-      offers: {
-        "@type": "Offer",
-        price: Number(plat.prix).toFixed(0),
-        priceCurrency: "XOF",
-        availability: plat.est_disponible && plat.quantite_restante > 0
-          ? "https://schema.org/InStock"
-          : "https://schema.org/OutOfStock"
-      }
+      "@type": "MenuItem", name: plat.nom, description: plat.description ?? "",
+      offers: { "@type": "Offer", price: Number(plat.prix_final ?? plat.prix).toFixed(0), priceCurrency: "XOF", availability: plat.est_disponible && plat.quantite_restante > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock" }
     }))
   };
 
   return (
-    <main className="min-h-screen bg-creme text-encre">
-      <Seo
-        titre="Menu public de la cantine"
-        description="Consultez les plats disponibles aujourd'hui et demain, leurs descriptions et leurs prix en FCFA."
-        motsCles="menu cantine, plats du jour, repas étudiant, prix FCFA"
-        cheminCanonique="/menu-public"
-      />
+    <div className="min-h-screen text-encre">
+      <Seo titre="Menu public | Cantine" description="Plats disponibles aujourd'hui et demain, prix en FCFA et promotions." cheminCanonique="/menu-public" />
       <DonneesStructurees donnees={menuStructure} />
-      <header className="border-b border-emerald-950/10 bg-white">
-        <nav className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
-          <Link className="text-xl font-black" href="/">Cantine<span className="text-feuille">.</span></Link>
-          <div className="flex gap-4 text-sm font-semibold">
-            <Link href="/faq">FAQ</Link>
-            <Link href="/connexion">Connexion</Link>
+      <header className="border-b border-bord bg-white">
+        <nav className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3.5">
+          <Link className="flex items-center gap-2 text-lg font-extrabold" href="/"><IconeCantine nom="cantine" taille={26} /> Cantine</Link>
+          <div className="flex items-center gap-3 text-sm font-semibold">
+            <Link className="text-encre/70 hover:text-encre" href="/faq">FAQ</Link>
+            <Link className="bouton-primaire !px-4 !py-2" href="/connexion">Commander</Link>
           </div>
         </nav>
       </header>
-      <section className="mx-auto max-w-6xl px-4 py-12">
-        <h1 className="titre-page">Menu public</h1>
-        <p className="mt-3 max-w-2xl text-encre/65">
-          Plats actifs et portions disponibles, sans connexion. La réservation du lendemain reste soumise à l&apos;heure limite.
-        </p>
+      <main className="mx-auto max-w-5xl px-4 py-8">
+        <h1 className="titre-page flex items-center gap-2.5"><IconeCantine nom="plat" taille={32} /> Menu du jour & demain</h1>
+        <p className="mt-2 text-sm text-encre/65">Consultez les plats disponibles sans compte. Connectez-vous pour commander.</p>
+        <div className="mt-6 flex flex-wrap items-center gap-2.5">
+          <label className="relative min-w-[200px] flex-1">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"><IconeCantine nom="recherche" taille={16} /></span>
+            <input aria-label="Rechercher un plat" className="w-full rounded-xl border border-bord bg-white py-2.5 pl-10 pr-4 text-sm outline-none focus:border-safran" onChange={(e) => definirRecherche(e.target.value)} placeholder="Rechercher un plat…" type="search" value={recherche} />
+          </label>
+          {categories.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              <button className={`onglet ${categorieActive === "TOUTES" ? "onglet-actif" : "border border-bord bg-white"}`} onClick={() => definirCategorieActive("TOUTES")} type="button">Toutes</button>
+              {categories.map((cat) => (
+                <button className={`onglet ${categorieActive === cat ? "onglet-actif" : "border border-bord bg-white"}`} key={cat} onClick={() => definirCategorieActive(cat)} type="button">{cat}</button>
+              ))}
+            </div>
+          )}
+        </div>
         {erreur ? (
-          <p className="message-erreur mt-8">{erreur}</p>
-        ) : plats.length === 0 ? (
-          <p className="mt-8 rounded-2xl bg-white p-6 text-encre/65">Aucun plat disponible aujourd&apos;hui ou demain.</p>
+          <p className="message-erreur mt-6">{erreur}</p>
+        ) : platsFiltres.length === 0 ? (
+          <div className="carte mt-6 flex flex-col items-center gap-2 p-10 text-center text-sm text-encre/60">
+            <IconeCantine nom="assiette" taille={44} /> Aucun plat disponible pour le moment.
+          </div>
         ) : (
-          <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {plats.map((plat) => {
-              const image = plat.url_image
-                ? `${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"}${plat.url_image}`
-                : null;
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {platsFiltres.map((plat) => {
+              const image = plat.url_image ? `${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"}${plat.url_image}` : null;
+              const red = plat.reduction_pourcent ?? 0;
               return (
-                <article className="overflow-hidden rounded-3xl bg-white shadow-sm" key={plat.id}>
-                  {image ? (
-                    <Image
-                      alt={`Plat : ${plat.nom}`}
-                      className="h-48 w-full object-cover"
-                      height={192}
-                      loading="lazy"
-                      unoptimized
-                      src={image}
-                      width={480}
-                    />
-                  ) : (
-                    <div aria-label={`Aucune image pour ${plat.nom}`} className="flex h-48 items-center justify-center bg-emerald-50 text-5xl">🍲</div>
-                  )}
-                  <div className="space-y-3 p-5">
-                    <div className="flex justify-between gap-3">
+                <article className="carte overflow-hidden" key={plat.id}>
+                  <div className="relative aspect-[16/10] bg-sable">
+                    {image ? (
+                      <Image alt={`Plat : ${plat.nom}`} className="h-full w-full object-cover" height={260} loading="lazy" unoptimized src={image} width={420} />
+                    ) : (
+                      <div className="flex h-full items-center justify-center"><IconeCantine nom="plat" taille={58} /></div>
+                    )}
+                    {red > 0 && (
+                      <span className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-lg bg-basilic px-2 py-0.5 text-xs font-bold text-white">
+                        <IconeCantine nom="promo" taille={14} /> -{red}%
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-2 p-4">
+                    <div className="flex items-start justify-between gap-2">
                       <h2 className="font-bold">{plat.nom}</h2>
-                      <span className="whitespace-nowrap font-bold text-feuille">{formaterMonnaie(plat.prix)}</span>
+                      <div className="shrink-0 text-right">
+                        <p className="font-mono text-sm font-bold text-safran tabular-nums">{formaterMonnaie(plat.prix_final ?? plat.prix)}</p>
+                        {red > 0 && <p className="font-mono text-[11px] text-encre/40 line-through">{formaterMonnaie(plat.prix)}</p>}
+                      </div>
                     </div>
-                    {plat.description && <p className="text-sm text-encre/65">{plat.description}</p>}
-                    <p className="text-sm text-encre/60">
-                      {new Date(`${plat.date_service}T12:00:00`).toLocaleDateString("fr-FR", {
-                        weekday: "long", day: "numeric", month: "long"
-                      })} · {plat.quantite_restante} portion(s) disponible(s)
+                    {plat.description && <p className="line-clamp-2 text-xs text-encre/65">{plat.description}</p>}
+                    <p className="text-xs font-medium text-encre/55">
+                      {new Date(`${plat.date_service}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })} · {plat.quantite_restante} part(s)
                     </p>
                   </div>
                 </article>
@@ -125,8 +141,7 @@ export default function MenuPublic({ plats, erreur }: Proprietes) {
             })}
           </div>
         )}
-        <Link className="mt-8 inline-flex font-semibold text-feuille" href="/faq">Voir les règles et horaires →</Link>
-      </section>
-    </main>
+      </main>
+    </div>
   );
 }

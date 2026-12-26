@@ -1,4 +1,4 @@
-from functools import lru_cache
+﻿from functools import lru_cache
 
 from pydantic import EmailStr, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -19,6 +19,7 @@ class Configuration(BaseSettings):
     mysql_base: str = "cantine"
     url_bdd_personnalisee: str | None = None
     url_frontend: str = "http://localhost:3000"
+    origines_cors_extra: str = ""
     mode_paiement: str = "SIMULATION"
     djamo_env: str = "staging"
     djamo_base_url: str = "https://apibusiness-staging-civ.djamo.io"
@@ -28,6 +29,7 @@ class Configuration(BaseSettings):
     frontend_public_url: str = "http://localhost:3000"
     backend_public_url: str = "http://localhost:8000"
     taille_max_image_mo: int = 5
+    delai_expiration_reservation_minutes: int = 60
     admin_nom: str = "Administrateur"
     admin_email: EmailStr = "admin@exemple.com"
     admin_mot_de_passe: SecretStr = SecretStr("ChangerCeMotDePasse123!")
@@ -58,6 +60,29 @@ class Configuration(BaseSettings):
             ):
                 raise ValueError("Les mots de passe initiaux doivent être remplacés en production.")
         return self
+
+    @property
+    def origines_cors(self) -> list[str]:
+        candidates = [self.url_frontend, self.frontend_public_url]
+        if self.origines_cors_extra:
+            candidates.extend(self.origines_cors_extra.split(","))
+        nettoyees: list[str] = []
+        for origine in candidates:
+            propre = origine.strip().rstrip("/")
+            if propre and propre not in nettoyees:
+                nettoyees.append(propre)
+        return nettoyees
+
+    @property
+    def mode_simulation_autorise(self) -> bool:
+        return (
+            self.environnement.lower() != "production"
+            or self.mode_paiement.upper() == "SIMULATION"
+        )
+
+    @property
+    def djamo_configure(self) -> bool:
+        return bool(self.djamo_api_key.get_secret_value() and self.djamo_company_id)
 
     @property
     def url_bdd(self) -> URL:

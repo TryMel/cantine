@@ -1,7 +1,10 @@
+﻿from datetime import date
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.dependances import obtenir_bdd
+from app.modeles.commande import TypeCommande
 from app.modeles.utilisateur import RoleUtilisateur
 from app.noyau.permissions import exiger_role
 from app.schemas.commande import CommandePublic
@@ -13,16 +16,36 @@ routeur = APIRouter(prefix="/cantine", tags=["Cantine"])
 exiger_cantine = exiger_role(RoleUtilisateur.DAME_CANTINE)
 
 
+@routeur.get("/synthese")
+def synthese(
+    bdd: Session = Depends(obtenir_bdd),
+    utilisateur: UtilisateurPublic = Depends(exiger_cantine),
+) -> dict[str, object]:
+    return service_commande.synthese_cantine(bdd, utilisateur.id)
+
+
 @routeur.get("/liste-attente", response_model=list[CommandePublic])
 def liste_attente(
     limite: int = Query(default=100, ge=1, le=200),
     apres_id: int | None = Query(default=None, gt=0),
+    type_commande: TypeCommande | None = Query(default=None),
+    date_service: date | None = Query(default=None),
     bdd: Session = Depends(obtenir_bdd),
     utilisateur: UtilisateurPublic = Depends(exiger_cantine),
 ):
     commandes = service_commande.lister_file_attente(
-        bdd, utilisateur.id, limite, apres_id
+        bdd, utilisateur.id, limite, apres_id, type_commande, date_service
     )
+    return service_serialisation.serialiser_commandes(bdd, commandes)
+
+
+@routeur.get("/historique-validations", response_model=list[CommandePublic])
+def historique_validations(
+    limite: int = Query(default=20, ge=1, le=100),
+    bdd: Session = Depends(obtenir_bdd),
+    utilisateur: UtilisateurPublic = Depends(exiger_cantine),
+):
+    commandes = service_commande.lister_historique_validations(bdd, utilisateur.id, limite)
     return service_serialisation.serialiser_commandes(bdd, commandes)
 
 

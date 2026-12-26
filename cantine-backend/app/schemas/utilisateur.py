@@ -1,4 +1,5 @@
-from datetime import datetime
+﻿from datetime import datetime
+from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -9,7 +10,13 @@ class UtilisateurPublic(BaseModel):
     id: int
     nom_complet: str
     email: EmailStr
-    matricule_etudiant: str | None
+    telephone: str | None = None
+    photo_url: str | None = None
+    matricule_etudiant: str | None = None
+    code_cantine: str | None = None
+    etablissement_id: int | None = None
+    code_parrainage: str | None = None
+    bonus_parrainage: Decimal = Decimal("0.00")
     role: RoleUtilisateur
     est_actif: bool
     cree_le: datetime

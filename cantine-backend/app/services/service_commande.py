@@ -1,5 +1,5 @@
-from collections import defaultdict
-from datetime import datetime
+﻿from collections import defaultdict
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from fastapi import HTTPException, status
@@ -21,20 +21,68 @@ from app.modeles.portefeuille import (
     TypeTransaction,
 )
 from app.modeles.utilisateur import Utilisateur
-from app.services.service_paiement import simuler_paiement
-from app.services.service_paiement import initier_paiement_djamo
-from app.utilitaires.gestion_dates import verifier_date_commande
+from app.noyau.configuration import configuration
+from app.services.service_paiement import (
+    initier_paiement_djamo,
+    liberer_reservations_expirees,
+    simuler_paiement,
+)
 from app.utilitaires.generateur_code import generer_code_ticket
+from app.utilitaires.gestion_dates import verifier_date_commande
+
+
+def _maintenant_utc() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _preparer_cadeau(
+    est_cadeau: bool,
+    destinataire_nom: str | None,
+    destinataire_contact: str | None,
+    message_cadeau: str | None,
+) -> tuple[bool, str | None, str | None, str | None]:
+    if not est_cadeau:
+        return False, None, None, None
+    nom = (destinataire_nom or "").strip()
+    if not nom:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Indiquez le nom de la personne à qui vous offrez ce plat.",
+        )
+    return (
+        True,
+        nom,
+        (destinataire_contact or "").strip() or None,
+        (message_cadeau or "").strip() or None,
+    )
 
 
 def creer_commande_payee(
-    bdd: Session, etudiant_id: int, type_commande: TypeCommande, articles: list[tuple[int, int]], operateur: str
+    bdd: Session,
+    etudiant_id: int,
+    type_commande: TypeCommande,
+    articles: list[tuple[int, int]],
+    operateur: str,
+    est_cadeau: bool = False,
+    destinataire_nom: str | None = None,
+    destinataire_contact: str | None = None,
+    message_cadeau: str | None = None,
+    utiliser_bonus: bool = False,
 ) -> Commande:
+    if not configuration.mode_simulation_autorise:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Le paiement simulé est désactivé en production. Utilisez Djamo.",
+        )
+    cadeau, dest_nom, dest_contact, msg_cadeau = _preparer_cadeau(
+        est_cadeau, destinataire_nom, destinataire_contact, message_cadeau
+    )
     quantites: dict[int, int] = defaultdict(int)
     for plat_id, quantite in articles:
         quantites[plat_id] += quantite
 
     try:
+        liberer_reservations_expirees(bdd, configuration.delai_expiration_reservation_minutes)
         plats = list(
             bdd.scalars(
                 select(Plat)
@@ -49,21 +97,42 @@ def creer_commande_payee(
         verifier_date_commande(bdd, type_commande.value, date_service)
         proprietaires = {plat.cree_par for plat in plats}
         if len(proprietaires) != 1:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Une commande doit provenir d'une seule cantine.")
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST, "Une commande doit provenir d'une seule cantine."
+            )
 
         prix_total = Decimal("0.00")
         for plat in plats:
             quantite = quantites[plat.id]
             if plat.date_service != date_service:
-                raise HTTPException(status.HTTP_400_BAD_REQUEST, "Tous les plats doivent avoir la même date de service.")
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST,
+                    "Tous les plats doivent avoir la même date de service.",
+                )
             if (
                 not plat.est_disponible
                 or quantite > plat.quantite_restante - plat.quantite_reservee
             ):
-                raise HTTPException(status.HTTP_409_CONFLICT, f"Stock insuffisant pour le plat « {plat.nom} ».")
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT,
+                    f"Stock insuffisant pour le plat « {plat.nom} ».",
+                )
             if quantite > plat.max_par_personne:
-                raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Limite par personne dépassée pour « {plat.nom} ».")
-            prix_total += plat.prix * quantite
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST,
+                    f"Limite par personne dépassée pour « {plat.nom} ».",
+                )
+            prix_total += plat.prix_final * quantite
+
+        remise = Decimal("0.00")
+        if utiliser_bonus:
+            etudiant = bdd.scalar(
+                select(Utilisateur).where(Utilisateur.id == etudiant_id).with_for_update()
+            )
+            if etudiant is not None and (etudiant.bonus_parrainage or Decimal("0")) > 0:
+                remise = min(etudiant.bonus_parrainage, max(Decimal("0"), prix_total - Decimal("100")))
+                etudiant.bonus_parrainage -= remise
+                prix_total -= remise
 
         personnel_id = next(iter(proprietaires))
         portefeuille = depot_portefeuille.obtenir_par_personnel(bdd, personnel_id, verrouiller=True)
@@ -72,12 +141,28 @@ def creer_commande_payee(
             bdd.add(portefeuille)
             bdd.flush()
 
+        code_ticket = None
+        for _ in range(10):
+            candidat = generer_code_ticket()
+            if bdd.scalar(select(Commande.id).where(Commande.code_ticket == candidat)) is None:
+                code_ticket = candidat
+                break
+        if code_ticket is None:
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE, "Impossible de générer un ticket unique."
+            )
+
         commande = Commande(
-            code_ticket=generer_code_ticket(),
+            code_ticket=code_ticket,
             etudiant_id=etudiant_id,
             type_commande=type_commande,
             date_service=date_service,
             montant_total=prix_total,
+            remise_parrainage=remise,
+            est_cadeau=cadeau,
+            destinataire_nom=dest_nom,
+            destinataire_contact=dest_contact,
+            message_cadeau=msg_cadeau,
             statut_paiement=StatutPaiement.PAYE,
             statut=StatutCommande.EN_ATTENTE,
         )
@@ -92,13 +177,11 @@ def creer_commande_payee(
                     commande_id=commande.id,
                     plat_id=plat.id,
                     quantite=quantite,
-                    prix_unitaire=plat.prix,
+                    prix_unitaire=plat.prix_final,
                 )
             )
 
-        paiement = simuler_paiement(
-            commande.id, etudiant_id, prix_total, operateur
-        )
+        paiement = simuler_paiement(commande.id, etudiant_id, prix_total, operateur)
         bdd.add(paiement)
         portefeuille.solde_en_attente += prix_total
         bdd.add(
@@ -123,12 +206,21 @@ async def creer_commande_djamo(
     etudiant_id: int,
     type_commande: TypeCommande,
     articles: list[tuple[int, int]],
+    est_cadeau: bool = False,
+    destinataire_nom: str | None = None,
+    destinataire_contact: str | None = None,
+    message_cadeau: str | None = None,
+    utiliser_bonus: bool = False,
 ) -> tuple[Commande, dict[str, str]]:
+    cadeau, dest_nom, dest_contact, msg_cadeau = _preparer_cadeau(
+        est_cadeau, destinataire_nom, destinataire_contact, message_cadeau
+    )
     quantites: dict[int, int] = defaultdict(int)
     for plat_id, quantite in articles:
         quantites[plat_id] += quantite
     commande_id: int
     try:
+        liberer_reservations_expirees(bdd, configuration.delai_expiration_reservation_minutes)
         plats = list(
             bdd.scalars(
                 select(Plat)
@@ -157,17 +249,30 @@ async def creer_commande_djamo(
                 or quantite > disponible
             ):
                 raise HTTPException(
-                    status.HTTP_409_CONFLICT, f"Stock insuffisant pour le plat « {plat.nom} »."
+                    status.HTTP_409_CONFLICT,
+                    f"Stock insuffisant pour le plat « {plat.nom} ».",
                 )
             if quantite > plat.max_par_personne:
                 raise HTTPException(
                     status.HTTP_400_BAD_REQUEST,
                     f"Limite par personne dépassée pour « {plat.nom} ».",
                 )
-            prix_total += plat.prix * quantite
+            prix_total += plat.prix_final * quantite
+
+        remise = Decimal("0.00")
+        if utiliser_bonus:
+            etudiant = bdd.scalar(
+                select(Utilisateur).where(Utilisateur.id == etudiant_id).with_for_update()
+            )
+            if etudiant is not None and (etudiant.bonus_parrainage or Decimal("0")) > 0:
+                remise = min(etudiant.bonus_parrainage, max(Decimal("0"), prix_total - Decimal("100")))
+                etudiant.bonus_parrainage -= remise
+                prix_total -= remise
+
         if prix_total != prix_total.to_integral_value() or prix_total <= 0:
             raise HTTPException(
-                status.HTTP_409_CONFLICT, "Le montant de commande doit être un nombre entier positif."
+                status.HTTP_409_CONFLICT,
+                "Le montant de commande doit être un nombre entier positif.",
             )
 
         commande = Commande(
@@ -176,6 +281,11 @@ async def creer_commande_djamo(
             type_commande=type_commande,
             date_service=date_service,
             montant_total=prix_total,
+            remise_parrainage=remise,
+            est_cadeau=cadeau,
+            destinataire_nom=dest_nom,
+            destinataire_contact=dest_contact,
+            message_cadeau=msg_cadeau,
             statut_paiement=StatutPaiement.NON_PAYE,
             statut=StatutCommande.ATTENTE_PAIEMENT,
         )
@@ -190,7 +300,7 @@ async def creer_commande_djamo(
                     commande_id=commande.id,
                     plat_id=plat.id,
                     quantite=quantite,
-                    prix_unitaire=plat.prix,
+                    prix_unitaire=plat.prix_final,
                 )
             )
         bdd.commit()
@@ -218,7 +328,9 @@ def valider_ticket(bdd: Session, code_ticket: str, personnel_id: int) -> Command
         if commande is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Code ticket introuvable.")
         if commande.statut_paiement != StatutPaiement.PAYE or commande.statut != StatutCommande.EN_ATTENTE:
-            raise HTTPException(status.HTTP_409_CONFLICT, "Ce ticket a déjà été utilisé ou n'est pas payé.")
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "Ce ticket a déjà été utilisé ou n'est pas payé."
+            )
         lignes = depot_commande.obtenir_articles(bdd, commande.id)
         plats = list(
             bdd.scalars(
@@ -229,13 +341,17 @@ def valider_ticket(bdd: Session, code_ticket: str, personnel_id: int) -> Command
             )
         )
         if not plats or any(plat.cree_par != personnel_id for plat in plats):
-            raise HTTPException(status.HTTP_403_FORBIDDEN, "Ce ticket ne relève pas de votre cantine.")
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN, "Ce ticket ne relève pas de votre cantine."
+            )
         portefeuille = depot_portefeuille.obtenir_par_personnel(bdd, personnel_id, verrouiller=True)
         if portefeuille is None or portefeuille.solde_en_attente < commande.montant_total:
-            raise HTTPException(status.HTTP_409_CONFLICT, "Le solde en attente ne permet pas cette validation.")
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "Le solde en attente ne permet pas cette validation."
+            )
         commande.statut = StatutCommande.SERVI
         commande.valide_par = personnel_id
-        commande.valide_le = datetime.now()
+        commande.valide_le = _maintenant_utc()
         portefeuille.solde_en_attente -= commande.montant_total
         portefeuille.solde_valide += commande.montant_total
         bdd.add(
@@ -256,7 +372,12 @@ def valider_ticket(bdd: Session, code_ticket: str, personnel_id: int) -> Command
 
 
 def lister_file_attente(
-    bdd: Session, personnel_id: int, limite: int = 100, apres_id: int | None = None
+    bdd: Session,
+    personnel_id: int,
+    limite: int = 100,
+    apres_id: int | None = None,
+    type_commande: TypeCommande | None = None,
+    date_service: date | None = None,
 ) -> list[Commande]:
     requete = (
         select(Commande)
@@ -269,9 +390,80 @@ def lister_file_attente(
         )
         .distinct()
     )
+    if type_commande is not None:
+        requete = requete.where(Commande.type_commande == type_commande)
+    if date_service is not None:
+        requete = requete.where(Commande.date_service == date_service)
     if apres_id is not None:
         requete = requete.where(Commande.id > apres_id)
-    return list(bdd.scalars(requete.order_by(Commande.id).limit(limite)))
+    return list(bdd.scalars(requete.order_by(Commande.date_service, Commande.id).limit(limite)))
+
+
+def lister_historique_validations(
+    bdd: Session, personnel_id: int, limite: int = 20
+) -> list[Commande]:
+    requete = (
+        select(Commande)
+        .join(ArticleCommande, ArticleCommande.commande_id == Commande.id)
+        .join(Plat, Plat.id == ArticleCommande.plat_id)
+        .where(
+            Plat.cree_par == personnel_id,
+            Commande.statut == StatutCommande.SERVI,
+        )
+        .distinct()
+        .order_by(Commande.valide_le.desc(), Commande.id.desc())
+        .limit(limite)
+    )
+    return list(bdd.scalars(requete))
+
+
+def synthese_cantine(bdd: Session, personnel_id: int) -> dict[str, object]:
+    commandes_attente = lister_file_attente(bdd, personnel_id, limite=500)
+    ids_attente = [c.id for c in commandes_attente]
+    par_plat: dict[int, dict[str, object]] = {}
+    if ids_attente:
+        lignes = bdd.execute(
+            select(ArticleCommande.plat_id, Plat.nom, ArticleCommande.quantite, Commande.type_commande)
+            .join(Plat, Plat.id == ArticleCommande.plat_id)
+            .join(Commande, Commande.id == ArticleCommande.commande_id)
+            .where(ArticleCommande.commande_id.in_(ids_attente))
+        ).all()
+        for plat_id, nom_plat, quantite, type_cmd in lignes:
+            entree = par_plat.setdefault(
+                plat_id,
+                {"plat_id": plat_id, "nom_plat": nom_plat, "total": 0, "j1": 0, "jour_j": 0},
+            )
+            entree["total"] = int(entree["total"]) + quantite
+            if type_cmd == TypeCommande.RESERVATION_J1:
+                entree["j1"] = int(entree["j1"]) + quantite
+            else:
+                entree["jour_j"] = int(entree["jour_j"]) + quantite
+
+    nb_j1 = sum(1 for c in commandes_attente if c.type_commande == TypeCommande.RESERVATION_J1)
+    nb_jour_j = len(commandes_attente) - nb_j1
+    aujourd_hui = date.today()
+    servies_aujourd_hui = list(
+        bdd.scalars(
+            select(Commande)
+            .join(ArticleCommande, ArticleCommande.commande_id == Commande.id)
+            .join(Plat, Plat.id == ArticleCommande.plat_id)
+            .where(
+                Plat.cree_par == personnel_id,
+                Commande.statut == StatutCommande.SERVI,
+                Commande.date_service == aujourd_hui,
+            )
+            .distinct()
+        )
+    )
+    recette_jour = sum((c.montant_total for c in servies_aujourd_hui), Decimal("0.00"))
+    return {
+        "total_en_attente": len(commandes_attente),
+        "reservations_j1": nb_j1,
+        "achats_jour_j": nb_jour_j,
+        "servies_aujourd_hui": len(servies_aujourd_hui),
+        "recette_jour": str(recette_jour),
+        "plats_a_preparer": sorted(par_plat.values(), key=lambda x: int(x["total"]), reverse=True),
+    }
 
 
 def obtenir_ticket(bdd: Session, code_ticket: str, personnel_id: int) -> Commande:

@@ -1,19 +1,23 @@
-import { useEffect, useState } from "react";
+﻿import Link from "next/link";
 import { useRouter } from "next/router";
+import { useEffect, useMemo, useState } from "react";
 
+import { BadgeTicket } from "@/composants/BadgeTicket";
 import { Coquille } from "@/composants/Coquille";
 import { EtatChargement } from "@/composants/EtatChargement";
-import { listerMesTickets } from "@/services/serviceCommande";
+import { IconeCantine } from "@/composants/IconeCantine";
 import { messageErreur } from "@/services/clientApi";
+import { listerMesTickets } from "@/services/serviceCommande";
 import type { Commande } from "@/types";
-import { formaterDate } from "@/utilitaires/aides/formatDate";
-import { formaterMonnaie } from "@/utilitaires/aides/formatMonnaie";
+
+type Filtre = "ACTIFS" | "CADEAUX" | "HISTORIQUE";
 
 export default function TicketsEtudiant() {
   const routeur = useRouter();
   const [tickets, definirTickets] = useState<Commande[]>([]);
   const [chargement, definirChargement] = useState(true);
   const [erreur, definirErreur] = useState("");
+  const [onglet, definirOnglet] = useState<Filtre>("ACTIFS");
 
   useEffect(() => {
     if (!routeur.isReady) return;
@@ -24,36 +28,42 @@ export default function TicketsEtudiant() {
   }, [routeur.isReady]);
 
   const codeMisEnAvant = typeof routeur.query.code === "string" ? routeur.query.code : "";
+  const listes = useMemo(() => ({
+    actifs: tickets.filter((t) => t.statut === "EN_ATTENTE" || t.statut === "ATTENTE_PAIEMENT"),
+    cadeaux: tickets.filter((t) => t.est_cadeau),
+    historique: tickets.filter((t) => t.statut === "SERVI" || t.statut === "ANNULE")
+  }), [tickets]);
+
+  const affiches = onglet === "ACTIFS" ? listes.actifs : onglet === "CADEAUX" ? listes.cadeaux : listes.historique;
+
   return (
     <Coquille>
-      <p className="etiquette">À présenter au comptoir</p>
-      <h1 className="titre-page">Mes tickets</h1>
-      {chargement ? <div className="mt-6"><EtatChargement /></div> : erreur && tickets.length === 0 ? (
-        <p className="message-erreur mt-6">{erreur}</p>
-      ) : tickets.length === 0 ? (
-        <p className="mt-6 rounded-3xl bg-white p-8 text-encre/60">Vous n&apos;avez pas encore de ticket.</p>
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+        <h1 className="titre-page flex items-center gap-2"><IconeCantine nom="ticket" taille={30} /> Mes tickets</h1>
+        <div className="inline-flex flex-wrap rounded-xl border border-bord bg-white p-1">
+          <button className={`onglet ${onglet === "ACTIFS" ? "onglet-actif" : ""}`} onClick={() => definirOnglet("ACTIFS")} type="button">Actifs ({listes.actifs.length})</button>
+          <button className={`onglet ${onglet === "CADEAUX" ? "onglet-actif" : ""}`} onClick={() => definirOnglet("CADEAUX")} type="button"><IconeCantine nom="cadeau" taille={15} /> Offerts ({listes.cadeaux.length})</button>
+          <button className={`onglet ${onglet === "HISTORIQUE" ? "onglet-actif" : ""}`} onClick={() => definirOnglet("HISTORIQUE")} type="button">Passés ({listes.historique.length})</button>
+        </div>
+      </div>
+
+      {chargement ? <EtatChargement nombre={2} variante="cartes" /> : erreur && tickets.length === 0 ? (
+        <p className="message-erreur">{erreur}</p>
+      ) : affiches.length === 0 ? (
+        <div className="carte flex flex-col items-center gap-3 p-10 text-center text-sm text-encre/60">
+          <IconeCantine nom="ticket" taille={44} />
+          Aucun ticket ici pour l&apos;instant.
+          <Link className="bouton-primaire" href="/etudiant/menu">Voir le menu</Link>
+        </div>
       ) : (
-        <div className="mt-6 grid gap-4 md:grid-cols-2">
-          {tickets.map((ticket) => (
-            <article className={`rounded-3xl bg-white p-6 shadow-sm ${ticket.code_ticket === codeMisEnAvant ? "ring-2 ring-feuille" : ""}`} key={ticket.id}>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="etiquette">{ticket.statut === "SERVI" ? "Repas servi" : "Ticket actif"}</span>
-                <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold">{formaterDate(ticket.date_service)}</span>
-              </div>
-              {ticket.code_ticket ? (
-                <p className="my-5 font-mono text-3xl font-black tracking-widest">{ticket.code_ticket}</p>
-              ) : (
-                <p className="my-5 text-sm font-semibold text-encre/60">Code ticket disponible après confirmation du paiement.</p>
-              )}
-              <ul className="space-y-1 text-sm text-encre/65">
-                {ticket.articles.map((article) => <li key={article.plat_id}>{article.quantite} × {article.nom_plat}</li>)}
-              </ul>
-              <p className="mt-4 font-bold">{formaterMonnaie(ticket.montant_total)}</p>
-            </article>
-          ))}
+        <div className="grid gap-4 md:grid-cols-2">
+          {affiches.map((ticket) => <BadgeTicket key={ticket.id} misEnAvant={ticket.code_ticket === codeMisEnAvant} ticket={ticket} />)}
         </div>
       )}
-      <p className="mt-5 text-xs text-encre/50">Les derniers tickets sont conservés sur cet appareil pour consultation hors connexion. Déconnectez-vous sur un appareil partagé.</p>
+
+      <p className="mt-5 flex items-center gap-1.5 text-xs text-encre/55">
+        <IconeCantine nom="horsligne" taille={15} /> Vos derniers tickets restent lisibles hors connexion sur cet appareil.
+      </p>
     </Coquille>
   );
 }

@@ -1,10 +1,10 @@
-from decimal import Decimal
+﻿from decimal import Decimal
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.depots import depot_portefeuille
+from app.modeles.journal_audit import JournalAudit
 from app.modeles.portefeuille import (
     PortefeuilleCantine,
     TransactionPortefeuille,
@@ -31,7 +31,11 @@ def lister_transactions(
 
 
 def enregistrer_reversement(
-    bdd: Session, personnel_id: int, montant: Decimal, description: str
+    bdd: Session,
+    personnel_id: int,
+    montant: Decimal,
+    description: str,
+    admin_id: int | None = None,
 ) -> TransactionPortefeuille:
     try:
         utilisateur = bdd.get(Utilisateur, personnel_id)
@@ -50,6 +54,14 @@ def enregistrer_reversement(
             description=description.strip(),
         )
         bdd.add(transaction)
+        if admin_id is not None:
+            bdd.add(
+                JournalAudit(
+                    utilisateur_id=admin_id,
+                    action="REVERSEMENT_CANTINE",
+                    details=f"Reversement de {montant} FCFA vers {utilisateur.nom_complet} ({description.strip()}).",
+                )
+            )
         bdd.commit()
         bdd.refresh(transaction)
         return transaction

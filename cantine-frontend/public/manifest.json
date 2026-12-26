@@ -1,12 +1,12 @@
-{
+﻿{
   "name": "Cantine",
   "short_name": "Cantine",
-  "description": "Menus, commandes et tickets de la cantine",
+  "description": "Menus, réservations J-1, cadeaux et tickets hors ligne.",
   "lang": "fr",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f7f5ef",
-  "theme_color": "#18332d",
+  "background_color": "#FFFFFF",
+  "theme_color": "#18181B",
   "icons": [
     { "src": "/icons/cantine.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
   ]

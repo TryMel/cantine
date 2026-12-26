@@ -1,4 +1,4 @@
-from datetime import date, datetime
+﻿from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated
 
@@ -16,6 +16,11 @@ class CommandeCreation(BaseModel):
     type_commande: TypeCommande
     articles: Annotated[list[ArticleCommandeCreation], Field(min_length=1, max_length=20)]
     operateur: str = "SIMULATION"
+    est_cadeau: bool = False
+    destinataire_nom: str | None = Field(default=None, max_length=150)
+    destinataire_contact: str | None = Field(default=None, max_length=80)
+    message_cadeau: str | None = Field(default=None, max_length=255)
+    utiliser_bonus: bool = False
 
 
 class ArticleCommandePublic(BaseModel):
@@ -33,6 +38,11 @@ class CommandePublic(BaseModel):
     type_commande: TypeCommande
     date_service: date
     montant_total: Decimal
+    remise_parrainage: Decimal = Decimal("0.00")
+    est_cadeau: bool = False
+    destinataire_nom: str | None = None
+    destinataire_contact: str | None = None
+    message_cadeau: str | None = None
     statut_paiement: StatutPaiement
     statut: StatutCommande
     valide_par: int | None

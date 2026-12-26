@@ -1,8 +1,20 @@
-from datetime import date, datetime
+﻿from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
 
-from sqlalchemy import Date, DateTime, Enum as EnumSQL, ForeignKey, Index, Numeric, String, UniqueConstraint, func
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    Enum as EnumSQL,
+    ForeignKey,
+    Index,
+    Numeric,
+    String,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.bdd.base import Base
@@ -38,9 +50,20 @@ class Commande(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     code_ticket: Mapped[str | None] = mapped_column(String(12), nullable=True)
     etudiant_id: Mapped[int] = mapped_column(ForeignKey("utilisateurs.id"), nullable=False)
-    type_commande: Mapped[TypeCommande] = mapped_column(EnumSQL(TypeCommande, name="type_commande"), nullable=False)
+    type_commande: Mapped[TypeCommande] = mapped_column(
+        EnumSQL(TypeCommande, name="type_commande"), nullable=False
+    )
     date_service: Mapped[date] = mapped_column(Date, nullable=False)
     montant_total: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    remise_parrainage: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), default=Decimal("0.00"), server_default=text("0"), nullable=False
+    )
+    est_cadeau: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("0"), nullable=False
+    )
+    destinataire_nom: Mapped[str | None] = mapped_column(String(150))
+    destinataire_contact: Mapped[str | None] = mapped_column(String(80))
+    message_cadeau: Mapped[str | None] = mapped_column(String(255))
     statut_paiement: Mapped[StatutPaiement] = mapped_column(
         EnumSQL(StatutPaiement, name="statut_paiement_commande"),
         default=StatutPaiement.NON_PAYE,

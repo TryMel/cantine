@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query
+﻿from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.dependances import obtenir_bdd
@@ -23,6 +23,11 @@ def creer(
         donnees.type_commande,
         [(article.plat_id, article.quantite) for article in donnees.articles],
         donnees.operateur,
+        est_cadeau=donnees.est_cadeau,
+        destinataire_nom=donnees.destinataire_nom,
+        destinataire_contact=donnees.destinataire_contact,
+        message_cadeau=donnees.message_cadeau,
+        utiliser_bonus=donnees.utiliser_bonus,
     )
     return service_serialisation.serialiser_commande(bdd, commande)
 

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+﻿from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -36,6 +36,11 @@ async def initier(
         utilisateur.id,
         donnees.type_commande,
         [(article.plat_id, article.quantite) for article in donnees.articles],
+        est_cadeau=donnees.est_cadeau,
+        destinataire_nom=donnees.destinataire_nom,
+        destinataire_contact=donnees.destinataire_contact,
+        message_cadeau=donnees.message_cadeau,
+        utiliser_bonus=donnees.utiliser_bonus,
     )
     return paiement
 
