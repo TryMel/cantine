@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "Cantine",
+    "slug": "cantine-mobile",
+    "version": "1.0.0",
+    "scheme": "cantine",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/00000000-0000-0000-0000-000000000000",
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.cantine.mobile"
+    },
+    "android": {
+      "package": "com.cantine.mobile"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Autorisez Cantine à choisir une photo de plat.",
+          "cameraPermission": "Autorisez Cantine à prendre une photo de plat.",
+          "microphonePermission": false
+        }
+      ],
+      "expo-updates"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "00000000-0000-0000-0000-000000000000"
+      }
+    }
+  }
+}
