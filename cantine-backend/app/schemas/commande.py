@@ -17,6 +17,9 @@ class CommandeCreation(BaseModel):
     articles: Annotated[list[ArticleCommandeCreation], Field(min_length=1, max_length=20)]
     operateur: str = "SIMULATION"
     est_cadeau: bool = False
+    alias_destinataire: str | None = Field(
+        default=None, min_length=3, max_length=30, pattern=r"^[A-Za-z0-9._-]+$"
+    )
     destinataire_nom: str | None = Field(default=None, max_length=150)
     destinataire_contact: str | None = Field(default=None, max_length=80)
     message_cadeau: str | None = Field(default=None, max_length=255)
@@ -35,6 +38,7 @@ class CommandePublic(BaseModel):
     code_ticket: str | None
     etudiant_id: int
     nom_etudiant: str
+    destinataire_id: int | None = None
     type_commande: TypeCommande
     date_service: date
     montant_total: Decimal

@@ -4,7 +4,8 @@ import { Coquille } from "@/composants/Coquille";
 import { EtatChargement } from "@/composants/EtatChargement";
 import { IconeCantine } from "@/composants/IconeCantine";
 import { messageErreur } from "@/services/clientApi";
-import { listerTransactions, obtenirSolde } from "@/services/servicePortefeuille";
+import { demanderReversement, listerDemandesReversement, listerTransactions, obtenirSolde } from "@/services/servicePortefeuille";
+import type { DemandeReversement } from "@/services/servicePortefeuille";
 import type { SoldeCantine, TransactionPortefeuille } from "@/types";
 import { formaterDate } from "@/utilitaires/aides/formatDate";
 import { formaterMonnaie } from "@/utilitaires/aides/formatMonnaie";
@@ -12,13 +13,42 @@ import { formaterMonnaie } from "@/utilitaires/aides/formatMonnaie";
 export default function SoldeCantine() {
   const [solde, definirSolde] = useState<SoldeCantine | null>(null);
   const [transactions, definirTransactions] = useState<TransactionPortefeuille[]>([]);
+  const [demandes, definirDemandes] = useState<DemandeReversement[]>([]);
+  const [montantDemande, definirMontantDemande] = useState("");
   const [erreur, definirErreur] = useState("");
+  const [enCours, definirEnCours] = useState(false);
 
   useEffect(() => {
-    void Promise.all([obtenirSolde(), listerTransactions()])
-      .then(([p, liste]) => { definirSolde(p); definirTransactions(liste); })
+    void Promise.all([obtenirSolde(), listerTransactions(), listerDemandesReversement()])
+      .then(([p, liste, reversements]) => { definirSolde(p); definirTransactions(liste); definirDemandes(reversements); })
       .catch((cause: unknown) => definirErreur(messageErreur(cause)));
   }, []);
+
+  async function soumettreDemande() {
+    const montant = Number(montantDemande);
+    if (!Number.isInteger(montant) || montant <= 0) {
+      definirErreur("Saisissez un montant entier en FCFA, supérieur à zéro.");
+      return;
+    }
+    definirErreur("");
+    definirEnCours(true);
+    try {
+      await demanderReversement(montant);
+      definirMontantDemande("");
+      const [p, liste, reversements] = await Promise.all([
+        obtenirSolde(),
+        listerTransactions(),
+        listerDemandesReversement()
+      ]);
+      definirSolde(p);
+      definirTransactions(liste);
+      definirDemandes(reversements);
+    } catch (cause) {
+      definirErreur(messageErreur(cause));
+    } finally {
+      definirEnCours(false);
+    }
+  }
 
   return (
     <Coquille>
@@ -45,6 +75,27 @@ export default function SoldeCantine() {
               </div>
             ))}
           </div>
+          <div className="mt-6 grid gap-4 lg:grid-cols-2">
+            <section className="carte space-y-3 p-5">
+              <h2 className="font-extrabold">Recevoir et utiliser le solde</h2>
+              <p className="text-sm leading-6 text-encre/65">Un paiement confirmé est crédité « en attente ». Après la remise et la validation du ticket, le montant passe dans le solde validé.</p>
+            </section>
+            <section className="carte space-y-3 p-5">
+              <h2 className="font-extrabold">Demander un reversement</h2>
+              <p className="text-sm leading-6 text-encre/65">La demande est envoyée à l’administration. Le solde n’est débité qu’après confirmation du versement externe. Vérifiez le téléphone de reversement dans votre compte.</p>
+              <label className="champ">Montant en FCFA<input inputMode="numeric" min="1" onChange={(event) => definirMontantDemande(event.target.value)} placeholder="Ex. 5000" step="1" type="number" value={montantDemande} /></label>
+              <button className="bouton-primaire w-full" disabled={enCours} onClick={() => void soumettreDemande()} type="button">{enCours ? "Envoi…" : "Envoyer la demande"}</button>
+            </section>
+          </div>
+          <section className="carte mt-4 px-5">
+            <h2 className="pt-5 font-extrabold">Demandes de reversement</h2>
+            {demandes.length === 0 ? <p className="py-4 text-sm text-encre/60">Aucune demande envoyée.</p> : demandes.map((demande) => (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-bord py-3 text-sm" key={demande.id}>
+                <span>{formaterMonnaie(demande.montant)} · {demande.numero_reception}</span>
+                <span className="font-bold">{demande.statut}{demande.motif ? ` — ${demande.motif}` : ""}</span>
+              </div>
+            ))}
+          </section>
         </>
       )}
     </Coquille>

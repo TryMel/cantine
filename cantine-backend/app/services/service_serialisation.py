@@ -42,6 +42,7 @@ def serialiser_commandes(
             "id": commande.id,
             "code_ticket": commande.code_ticket,
             "etudiant_id": commande.etudiant_id,
+            "destinataire_id": commande.destinataire_id,
             "nom_etudiant": utilisateurs[commande.etudiant_id],
             "type_commande": commande.type_commande,
             "date_service": commande.date_service,

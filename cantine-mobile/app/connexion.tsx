@@ -1,7 +1,6 @@
-import { Link, Redirect, useRouter } from "expo-router";
+﻿import { Link, Redirect, useRouter } from "expo-router";
 import { useState } from "react";
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -11,70 +10,56 @@ import {
   TextInput,
   View
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
+import { Apparition } from "@/composants/Apparition";
 import { Bouton } from "@/composants/Bouton";
+import { IconeCantine } from "@/composants/IconeCantine";
 import { utiliserMagasinAuth } from "@/magasin/magasinAuth";
 import { messageErreur } from "@/services/clientApi";
-import {
-  connecterCantine,
-  connecterEtudiant
-} from "@/services/serviceAuth";
+import { connecterCantine, connecterEtudiant } from "@/services/serviceAuth";
 import type { Jetons } from "@/types";
-import { couleurs, stylesCommuns } from "@/utilitaires/theme";
+import { couleurs, stylesCommuns, utiliserStylesThematisees } from "@/utilitaires/theme";
 
 type ModeConnexion = "ETUDIANT" | "CANTINE";
 
 export default function ConnexionMobile() {
+  const styles = utiliserStylesThematisees(stylesBase);
   const routeur = useRouter();
   const utilisateur = utiliserMagasinAuth((etat) => etat.utilisateur);
   const connecter = utiliserMagasinAuth((etat) => etat.connecter);
   const [mode, definirMode] = useState<ModeConnexion>("ETUDIANT");
   const [matricule, definirMatricule] = useState("");
-  const [codeCantine, definirCodeCantine] = useState("");
   const [identifiantCantine, definirIdentifiantCantine] = useState("");
-  const [motDePasse, definirMotDePasse] = useState("");
   const [erreur, definirErreur] = useState("");
   const [enCours, definirEnCours] = useState(false);
 
-  if (utilisateur?.role === "ETUDIANT") {
-    return <Redirect href="/(etudiant)/menu" />;
-  }
-  if (utilisateur?.role === "DAME_CANTINE") {
-    return <Redirect href="/(cantine)/validation" />;
-  }
+  if (utilisateur?.role === "ETUDIANT") return <Redirect href="/(etudiant)" />;
+  if (utilisateur?.role === "DAME_CANTINE") return <Redirect href="/(cantine)" />;
 
   async function soumettre(): Promise<void> {
     definirErreur("");
+    if (mode === "ETUDIANT" && !matricule.trim()) {
+      definirErreur("Renseignez votre matricule étudiant.");
+      return;
+    }
+    if (mode === "CANTINE" && !identifiantCantine.trim()) {
+      definirErreur("Renseignez votre matricule cantine.");
+      return;
+    }
     definirEnCours(true);
     try {
       let jetons: Jetons;
       if (mode === "ETUDIANT") {
-        if (!matricule.trim() || !codeCantine.trim()) {
-          definirErreur("Saisissez votre matricule et le code de votre cantine.");
-          return;
-        }
         jetons = await connecterEtudiant({
-          matricule_etudiant: matricule.trim(),
-          code_cantine: codeCantine.trim().toUpperCase(),
-          mot_de_passe: motDePasse
+          matricule_etudiant: matricule.trim().toUpperCase()
         });
       } else {
-        jetons = await connecterCantine(identifiantCantine, motDePasse);
+        jetons = await connecterCantine(identifiantCantine);
       }
-
-      if (jetons.utilisateur.role === "ADMIN") {
-        Alert.alert(
-          "Espace web uniquement",
-          "Le compte administrateur doit être utilisé depuis l'application web."
-        );
-        return;
-      }
-
       await connecter(jetons);
       await routeur.replace(
-        jetons.utilisateur.role === "ETUDIANT"
-          ? "/(etudiant)/menu"
-          : "/(cantine)/validation"
+        jetons.utilisateur.role === "ETUDIANT" ? "/(etudiant)" : "/(cantine)"
       );
     } catch (cause) {
       definirErreur(messageErreur(cause));
@@ -84,143 +69,79 @@ export default function ConnexionMobile() {
   }
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={stylesCommuns.ecran}
-    >
-      <ScrollView contentContainerStyle={styles.contenu} keyboardShouldPersistTaps="handled">
-        <Text style={styles.logo}>🍲 Cantine</Text>
-        <Text style={stylesCommuns.titre}>Connexion</Text>
-        <Text style={stylesCommuns.sousTitre}>
-          Accédez à votre menu, vos tickets ou votre espace cantine.
-        </Text>
+    <SafeAreaView style={stylesCommuns.ecran}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
+        <ScrollView contentContainerStyle={styles.contenu} keyboardShouldPersistTaps="handled">
+          <Apparition>
+            <View>
+              <Text style={styles.nomMarque}>Cantine</Text>
+            </View>
+            <Text style={stylesCommuns.titre}>Connexion</Text>
+          </Apparition>
 
-        <View style={styles.choix}>
-          {(["ETUDIANT", "CANTINE"] as const).map((valeur) => (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: mode === valeur }}
-              key={valeur}
-              onPress={() => {
-                definirMode(valeur);
-                definirErreur("");
-              }}
-              style={[styles.onglet, mode === valeur && styles.ongletActif]}
-            >
-              <Text style={[styles.texteOnglet, mode === valeur && styles.texteOngletActif]}>
-                {valeur === "ETUDIANT" ? "🎓 Étudiant" : "👩‍🍳 Cantine"}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+          <Apparition delai={80}>
+            <View style={styles.choix}>
+              {(["ETUDIANT", "CANTINE"] as const).map((val) => {
+                const actif = mode === val;
+                return (
+                  <Pressable
+                    accessibilityRole="button"
+                    key={val}
+                    onPress={() => { definirMode(val); definirErreur(""); }}
+                    style={[styles.onglet, actif && styles.ongletActif]}
+                  >
+                    <IconeCantine nom={val === "ETUDIANT" ? "etudiant" : "cuisiniere"} opacite={actif ? 1 : 0.6} taille={18} />
+                    <Text style={[styles.texteOnglet, actif && styles.texteOngletActif]}>
+                      {val === "ETUDIANT" ? "Étudiant" : "Cantine"}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </Apparition>
 
-        <View style={styles.formulaire}>
-          {mode === "ETUDIANT" ? (
-            <>
-              <TextInput
-                accessibilityLabel="Matricule étudiant"
-                autoCapitalize="characters"
-                autoComplete="username"
-                onChangeText={definirMatricule}
-                placeholder="Matricule étudiant"
-                style={stylesCommuns.champ}
-                value={matricule}
-              />
-              <TextInput
-                accessibilityLabel="Code de la cantine"
-                autoCapitalize="characters"
-                onChangeText={definirCodeCantine}
-                placeholder="Code de la cantine"
-                style={stylesCommuns.champ}
-                value={codeCantine}
-              />
-            </>
-          ) : (
-            <TextInput
-              accessibilityLabel="E-mail ou code marchand"
-              autoCapitalize="none"
-              autoComplete="username"
-              onChangeText={definirIdentifiantCantine}
-              placeholder="E-mail ou code marchand"
-              style={stylesCommuns.champ}
-              value={identifiantCantine}
-            />
-          )}
-          <TextInput
-            accessibilityLabel="Mot de passe"
-            autoCapitalize="none"
-            autoComplete="password"
-            onChangeText={definirMotDePasse}
-            placeholder="Mot de passe"
-            secureTextEntry
-            style={stylesCommuns.champ}
-            value={motDePasse}
-          />
-          {erreur ? <Text accessibilityRole="alert" style={stylesCommuns.erreur}>{erreur}</Text> : null}
-          <Bouton
-            chargement={enCours}
-            onPress={() => void soumettre()}
-            titre="Se connecter"
-          />
-        </View>
+          <Apparition delai={140} style={styles.formulaire}>
+            {mode === "ETUDIANT" ? (
+              <View>
+                <Text style={stylesCommuns.label}>Matricule étudiant (5 caractères)</Text>
+                <TextInput autoCapitalize="characters" maxLength={5} onChangeText={definirMatricule} placeholder="Ex : AK482" placeholderTextColor="#A1A1AA" style={stylesCommuns.champ} value={matricule} />
+              </View>
+            ) : (
+              <View>
+                <Text style={stylesCommuns.label}>Matricule cantine</Text>
+                <TextInput autoCapitalize="characters" onChangeText={definirIdentifiantCantine} placeholder="Ex : CANT-2026-AB12CD34" placeholderTextColor="#A1A1AA" style={stylesCommuns.champ} value={identifiantCantine} />
+              </View>
+            )}
 
-        {mode === "ETUDIANT" ? (
-          <Text style={styles.inscription}>
-            Pas encore de compte ?{" "}
-            <Link href="/inscription" style={styles.lien}>Créer un compte étudiant</Link>
-          </Text>
-        ) : null}
-      </ScrollView>
-    </KeyboardAvoidingView>
+            {erreur ? <Text accessibilityRole="alert" style={stylesCommuns.erreur}>{erreur}</Text> : null}
+
+            <Bouton chargement={enCours} onPress={() => void soumettre()} titre="Se connecter" />
+          </Apparition>
+
+          <Apparition delai={200}>
+            <View style={styles.bas}>
+              <Text style={styles.texteBas}>Pas encore de compte ?</Text>
+              <Link href={{ pathname: "/inscription", params: { role: mode === "CANTINE" ? "cantine" : "etudiant" } }} style={styles.lien}>
+                {mode === "CANTINE" ? "Ouvrir ma cantine →" : "Créer un compte étudiant →"}
+              </Link>
+            </View>
+          </Apparition>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  contenu: {
-    flexGrow: 1,
-    gap: 14,
-    justifyContent: "center",
-    padding: 22
-  },
-  logo: {
-    color: couleurs.feuille,
-    fontSize: 18,
-    fontWeight: "800",
-    marginBottom: 8
-  },
-  choix: {
-    backgroundColor: "#EEE9E0",
-    borderRadius: 14,
-    flexDirection: "row",
-    gap: 6,
-    padding: 5
-  },
-  onglet: {
-    alignItems: "center",
-    borderRadius: 10,
-    flex: 1,
-    paddingVertical: 11
-  },
-  ongletActif: {
-    backgroundColor: couleurs.surface
-  },
-  texteOnglet: {
-    color: couleurs.doux,
-    fontSize: 13,
-    fontWeight: "700"
-  },
-  texteOngletActif: {
-    color: couleurs.encre
-  },
-  formulaire: {
-    gap: 12
-  },
-  inscription: {
-    color: couleurs.doux,
-    textAlign: "center"
-  },
-  lien: {
-    color: couleurs.feuille,
-    fontWeight: "700"
-  }
+const stylesBase = StyleSheet.create({
+  contenu: { gap: 22, paddingHorizontal: 22, paddingTop: 28, paddingBottom: 40 },
+  nomMarque: { color: couleurs.encre, fontSize: 20, fontWeight: "800" },
+  choix: { backgroundColor: couleurs.surfaceDouce, borderRadius: 14, flexDirection: "row", gap: 6, padding: 5 },
+  onglet: { alignItems: "center", borderRadius: 10, flex: 1, flexDirection: "row", gap: 7, justifyContent: "center", paddingVertical: 11 },
+  ongletActif: { backgroundColor: couleurs.surface, elevation: 1, shadowColor: "#000", shadowOpacity: 0.06, shadowRadius: 4, shadowOffset: { width: 0, height: 1 } },
+  texteOnglet: { color: couleurs.doux, fontSize: 14, fontWeight: "700" },
+  texteOngletActif: { color: couleurs.encre },
+  formulaire: { gap: 14 },
+  bas: { borderTopColor: couleurs.bord, borderTopWidth: 1, gap: 6, paddingTop: 18 },
+  texteBas: { color: couleurs.doux, fontSize: 14 },
+  lien: { color: couleurs.safran, fontSize: 15, fontWeight: "800" }
 });

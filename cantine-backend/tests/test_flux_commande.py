@@ -3,6 +3,7 @@ from decimal import Decimal
 
 import pytest
 from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.modeles.categorie import Categorie
@@ -16,6 +17,7 @@ from app.modeles.portefeuille import (
     TypeTransaction,
 )
 from app.modeles.utilisateur import RoleUtilisateur, Utilisateur
+from app.modeles.notification import NotificationUtilisateur
 from app.services.service_commande import creer_commande_payee, valider_ticket
 
 
@@ -74,6 +76,24 @@ def test_paiement_decremente_stock_et_credite_solde_en_attente(
         assert paiement.statut == StatutTransaction.REUSSI
         assert paiement.reference_operateur.startswith("SIM-")
         assert code_ticket.startswith("CANT-")
+        notifications = list(
+            bdd.scalars(
+                select(NotificationUtilisateur).where(
+                    NotificationUtilisateur.utilisateur_id.in_([dame_id, etudiant_id])
+                )
+            )
+        )
+        assert {notification.type_notification for notification in notifications} == {
+            "NOUVELLE_COMMANDE",
+            "TICKET_PRET",
+        }
+        notification_solde = next(
+            notification
+            for notification in notifications
+            if notification.type_notification == "NOUVELLE_COMMANDE"
+        )
+        assert "1250.00 FCFA" in notification_solde.message
+        assert "en attente de validation" in notification_solde.message
 
 
 def test_validation_ticket_transfere_le_montant_une_seule_fois(
@@ -93,6 +113,14 @@ def test_validation_ticket_transfere_le_montant_une_seule_fois(
         assert portefeuille.solde_en_attente == Decimal("0.00")
         assert portefeuille.solde_valide == Decimal("1250.00")
         assert bdd.query(TransactionPortefeuille).count() == 2
+        assert bdd.query(NotificationUtilisateur).filter_by(
+            utilisateur_id=etudiant_id, type_notification="REPAS_SERVI"
+        ).count() == 1
+        notification_solde = bdd.query(NotificationUtilisateur).filter_by(
+            utilisateur_id=dame_id, type_notification="SOLDE_CREDITE"
+        ).one()
+        assert "1250.00 FCFA" in notification_solde.message
+        assert "solde disponible" in notification_solde.message
         with pytest.raises(HTTPException) as erreur:
             valider_ticket(bdd, code_ticket, dame_id)
         assert erreur.value.status_code == 409

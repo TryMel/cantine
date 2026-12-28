@@ -1,14 +1,13 @@
-﻿import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 
 import { IconeCantine } from "@/composants/IconeCantine";
 import { utiliserMagasinAuth } from "@/magasins/magasinAuth";
 import { utiliserMagasinToast } from "@/magasins/magasinToast";
 import { messageErreur } from "@/services/clientApi";
-import { connecter as connecterService, inscrire, inscrireCantine, televerserPhotoProfil } from "@/services/serviceAuth";
-import { listerEtablissementsPublics } from "@/services/servicePublic";
+import { connecter as connecterService, inscrire, inscrireCantine } from "@/services/serviceAuth";
+import { listerUniversitesPubliques } from "@/services/servicePublic";
 import type { EtablissementPublic } from "@/types";
 
 type RoleInscription = "etudiant" | "cantine";
@@ -18,16 +17,18 @@ export default function Inscription() {
   const connecter = utiliserMagasinAuth((etat) => etat.connecter);
   const notifier = utiliserMagasinToast((etat) => etat.notifier);
   const [role, definirRole] = useState<RoleInscription>("etudiant");
-  const [etablissements, definirEtablissements] = useState<EtablissementPublic[]>([]);
+  const [universites, definirUniversites] = useState<EtablissementPublic[]>([]);
+  const [rechercheUniversite, definirRechercheUniversite] = useState("");
+  const [idUniversite, definirIdUniversite] = useState("");
+  const [idCampus, definirIdCampus] = useState("");
+  const [erreurUniversite, definirErreurUniversite] = useState("");
   const [nom, definirNom] = useState("");
+  const [nomCantine, definirNomCantine] = useState("");
+  const [email, definirEmail] = useState("");
   const [telephone, definirTelephone] = useState("");
-  const [motDePasse, definirMotDePasse] = useState("");
   const [matricule, definirMatricule] = useState("");
   const [codeCantine, definirCodeCantine] = useState("");
   const [codeParrain, definirCodeParrain] = useState("");
-  const [photo, definirPhoto] = useState<File | null>(null);
-  const [apercuPhoto, definirApercuPhoto] = useState<string | null>(null);
-  const [nomEtablissement, definirNomEtablissement] = useState("");
   const [erreur, definirErreur] = useState("");
   const [enCours, definirEnCours] = useState(false);
 
@@ -37,29 +38,66 @@ export default function Inscription() {
   }, [routeur.isReady, routeur.query.role, routeur.query.parrain]);
 
   useEffect(() => {
-    void listerEtablissementsPublics().then(definirEtablissements).catch(() => {});
+    void listerUniversitesPubliques()
+      .then((liste) => {
+        definirUniversites(liste);
+        if (liste.length === 0) definirErreurUniversite("Aucune université active n’est disponible pour l’inscription.");
+      })
+      .catch((cause: unknown) => definirErreurUniversite(messageErreur(cause)));
   }, []);
 
-  function choisirPhoto(fichier: File | null) {
-    definirPhoto(fichier);
-    if (apercuPhoto) URL.revokeObjectURL(apercuPhoto);
-    definirApercuPhoto(fichier ? URL.createObjectURL(fichier) : null);
-  }
+  const universitesFiltrees = useMemo(() => {
+    const terme = rechercheUniversite.trim().toLocaleLowerCase("fr");
+    if (!terme) return universites;
+    return universites.filter((universite) =>
+      `${universite.nom_complet} ${universite.sigle}`.toLocaleLowerCase("fr").includes(terme)
+    );
+  }, [universites, rechercheUniversite]);
+
+  const universiteChoisie = universites.find((universite) => String(universite.id_universite) === idUniversite);
+  const campusActifs = universiteChoisie?.campus.filter((campus) => campus.est_actif) ?? [];
 
   async function soumettre(evenement: FormEvent<HTMLFormElement>) {
     evenement.preventDefault();
-    definirErreur(""); definirEnCours(true);
+    definirErreur("");
+    if (!idUniversite) {
+      definirErreur("Choisissez une université pour continuer.");
+      return;
+    }
+    definirEnCours(true);
     try {
+      const donneesUniversite = {
+        id_universite: Number(idUniversite),
+        ...(idCampus ? { id_campus: Number(idCampus) } : {})
+      };
       if (role === "cantine") {
-        const jetons = await inscrireCantine({ nom_etablissement: nomEtablissement.trim(), code_cantine: codeCantine.trim().toUpperCase(), nom_complet: nom.trim(), telephone: telephone.trim(), mot_de_passe: motDePasse });
+        const jetons = await inscrireCantine({
+          ...donneesUniversite,
+          nom_cantine: nomCantine.trim(),
+          code_cantine: codeCantine.trim().toUpperCase(),
+          nom_complet: nom.trim(),
+          telephone: telephone.trim(),
+          email: email.trim() || null
+        });
+        const matriculeCantine = jetons.utilisateur.identifiant_unique;
+        if (!matriculeCantine) {
+          throw new Error("Le serveur n’a pas attribué de matricule à votre cantine.");
+        }
+        window.alert(`Notez votre matricule cantine pour vos prochaines connexions : ${matriculeCantine}`);
         connecter(jetons);
         notifier("Votre cantine est ouverte !", "succes");
         await routeur.push("/cantine/tableau-de-bord");
       } else {
-        let photoUrl: string | null = null;
-        if (photo) photoUrl = await televerserPhotoProfil(photo);
-        await inscrire({ nom_complet: nom.trim(), telephone: telephone.trim() || null, photo_url: photoUrl, matricule_etudiant: matricule.trim().toUpperCase(), code_cantine: codeCantine.trim().toUpperCase() || null, code_parrainage_utilise: codeParrain.trim().toUpperCase() || null, mot_de_passe: motDePasse });
-        const jetons = await connecterService({ matricule_etudiant: matricule.trim().toUpperCase(), code_cantine: codeCantine.trim().toUpperCase() || undefined, mot_de_passe: motDePasse });
+        const compte = await inscrire({
+          ...donneesUniversite,
+          nom_complet: nom.trim(),
+          email: email.trim() || null,
+          telephone: telephone.trim() || null,
+          matricule_etudiant: matricule.trim().toUpperCase() || null,
+          code_parrainage_utilise: codeParrain.trim().toUpperCase() || null
+        });
+        if (!compte.matricule_etudiant) throw new Error("Votre compte a été créé, mais son matricule n’a pas été renvoyé. Contactez l’assistance.");
+        const jetons = await connecterService({ matricule_etudiant: compte.matricule_etudiant });
         connecter(jetons);
         notifier("Compte créé ! Bienvenue.", "succes");
         await routeur.push("/etudiant/menu");
@@ -73,7 +111,7 @@ export default function Inscription() {
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-10 text-encre">
-      <section className="carte w-full max-w-md p-6 sm:p-8 animate-apparait">
+      <section className="carte w-full max-w-xl p-6 sm:p-8 animate-apparait">
         <div className="flex items-center justify-between">
           <Link className="flex items-center gap-2 text-lg font-extrabold" href="/"><IconeCantine nom="cantine" taille={26} /> Cantine</Link>
           <Link className="text-xs font-semibold text-encre/55 hover:text-encre" href="/connexion">Déjà inscrit ?</Link>
@@ -88,38 +126,53 @@ export default function Inscription() {
           </button>
         </div>
         <form className="mt-5 space-y-3.5" onSubmit={(e) => void soumettre(e)}>
+          <label className="champ">
+            Rechercher une université
+            <input onChange={(e) => definirRechercheUniversite(e.target.value)} placeholder="Nom ou sigle, ex. Université / U..." type="search" value={rechercheUniversite} />
+          </label>
+          <label className="champ">
+            Université <span className="text-corail">*</span>
+            <select onChange={(e) => { definirIdUniversite(e.target.value); definirIdCampus(""); }} required value={idUniversite}>
+              <option value="">Choisir une université</option>
+              {universitesFiltrees.map((universite) => (
+                <option key={universite.id_universite} value={universite.id_universite}>
+                  {universite.sigle} — {universite.nom_complet} ({universite.ville})
+                </option>
+              ))}
+            </select>
+          </label>
+          {campusActifs.length > 1 && (
+            <label className="champ">
+              Campus
+              <select onChange={(e) => definirIdCampus(e.target.value)} value={idCampus}>
+                <option value="">Choisir un campus (facultatif)</option>
+                {campusActifs.map((campus) => <option key={campus.id_campus} value={campus.id_campus}>{campus.nom_campus}</option>)}
+              </select>
+            </label>
+          )}
+          {erreurUniversite && <p className="text-sm text-corail" role="status">{erreurUniversite}</p>}
+          <label className="champ">Nom complet<input autoComplete="name" onChange={(e) => definirNom(e.target.value)} placeholder="Ex. Awa Koné" required value={nom} /></label>
           {role === "etudiant" ? (
             <>
-              <div className="flex items-center gap-4">
-                <label className="relative flex h-16 w-16 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-dashed border-safran bg-creme hover:bg-sable">
-                  {apercuPhoto ? <Image alt="Photo profil" className="h-full w-full object-cover" height={64} src={apercuPhoto} unoptimized width={64} /> : <IconeCantine nom="photo" taille={28} />}
-                  <input accept="image/jpeg,image/png,image/webp" capture="user" className="sr-only" onChange={(e) => choisirPhoto(e.target.files?.[0] ?? null)} type="file" />
-                </label>
-                <p className="text-xs text-encre/65">Photo de profil <span className="font-semibold text-encre">(optionnel)</span>.<br />Pratique pour la dame au comptoir.</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="champ">Téléphone <span className="font-normal text-encre/45">(facultatif)</span><input autoComplete="tel" onChange={(e) => definirTelephone(e.target.value)} placeholder="07 00 00 00 00" type="tel" value={telephone} /></label>
+                <label className="champ">Courriel <span className="font-normal text-encre/45">(facultatif)</span><input autoComplete="email" onChange={(e) => definirEmail(e.target.value)} placeholder="awa@exemple.ci" type="email" value={email} /></label>
               </div>
-              <label className="champ">Nom complet<input onChange={(e) => definirNom(e.target.value)} placeholder="Ex : Awa Koné" required value={nom} /></label>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="champ">Numéro<input onChange={(e) => definirTelephone(e.target.value)} placeholder="07 00 00 00 00" required type="tel" value={telephone} /></label>
-                <label className="champ">Matricule école<input onChange={(e) => definirMatricule(e.target.value.toUpperCase())} placeholder="Ex : E042" required value={matricule} /></label>
-              </div>
-              <label className="champ">
-                École / Tag cantine
-                <input list="etabs-inscription" onChange={(e) => definirCodeCantine(e.target.value.toUpperCase())} placeholder="Ex : CAMPUS1" value={codeCantine} />
-                <datalist id="etabs-inscription">{etablissements.map((etab) => <option key={etab.id} value={etab.code_cantine}>{etab.nom}</option>)}</datalist>
-              </label>
-              <label className="champ">Code parrainage <span className="font-normal text-encre/45">(optionnel, +100 FCFA)</span><input onChange={(e) => definirCodeParrain(e.target.value.toUpperCase())} placeholder="Ex : PAR-AB12C" value={codeParrain} /></label>
+              <label className="champ">Matricule étudiant <span className="font-normal text-encre/45">(facultatif, généré automatiquement si absent)</span><input onChange={(e) => definirMatricule(e.target.value.toUpperCase())} placeholder="Ex. E042" value={matricule} /></label>
+              <label className="champ">Code de parrainage <span className="font-normal text-encre/45">(facultatif)</span><input onChange={(e) => definirCodeParrain(e.target.value.toUpperCase())} placeholder="Ex. PAR-AB12C" value={codeParrain} /></label>
             </>
           ) : (
             <>
-              <label className="champ">Nom de l&apos;établissement<input onChange={(e) => definirNomEtablissement(e.target.value)} placeholder="Ex : Lycée Soleil" required value={nomEtablissement} /></label>
-              <label className="champ">Code cantine marchand<input onChange={(e) => definirCodeCantine(e.target.value.toUpperCase())} placeholder="Ex : SOLEIL1" required value={codeCantine} /></label>
-              <label className="champ">Nom de la vendeuse<input onChange={(e) => definirNom(e.target.value)} placeholder="Ex : Maman Aïcha" required value={nom} /></label>
-              <label className="champ">Numéro de téléphone<input onChange={(e) => definirTelephone(e.target.value)} placeholder="07 00 00 00 00" required type="tel" value={telephone} /></label>
+              <label className="champ">Nom de la cantine<input onChange={(e) => definirNomCantine(e.target.value)} placeholder="Ex. Cantine Chez Tantie Awa" required value={nomCantine} /></label>
+              <label className="champ">Code de la cantine<input onChange={(e) => definirCodeCantine(e.target.value.toUpperCase())} placeholder="Ex. SOLEIL1" required value={codeCantine} /></label>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="champ">Téléphone<input autoComplete="tel" onChange={(e) => definirTelephone(e.target.value)} placeholder="07 00 00 00 00" required type="tel" value={telephone} /></label>
+                <label className="champ">Courriel <span className="font-normal text-encre/45">(facultatif)</span><input autoComplete="email" onChange={(e) => definirEmail(e.target.value)} placeholder="contact@exemple.ci" type="email" value={email} /></label>
+              </div>
             </>
           )}
-          <label className="champ">Mot de passe (6 caractères min.)<input autoComplete="new-password" minLength={6} onChange={(e) => definirMotDePasse(e.target.value)} placeholder="••••••" required type="password" value={motDePasse} /></label>
           {erreur && <p className="message-erreur" role="alert">{erreur}</p>}
-          <button className="bouton-primaire w-full" disabled={enCours} type="submit">{enCours ? "Création…" : role === "cantine" ? "Créer ma cantine" : "Créer mon compte"}</button>
+          <button className="bouton-primaire w-full" disabled={enCours || universites.length === 0} type="submit">{enCours ? "Création…" : role === "cantine" ? "Créer ma cantine" : "Créer mon compte"}</button>
         </form>
       </section>
     </main>

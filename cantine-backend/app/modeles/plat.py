@@ -13,8 +13,10 @@ from sqlalchemy import (
     Text,
     func,
     text,
+    event,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, synonym
+from sqlalchemy import event
 
 from app.bdd.base import Base
 
@@ -24,9 +26,14 @@ class Plat(Base):
     __table_args__ = (
         Index("ix_plats_date_disponible", "date_service", "est_disponible"),
         Index("ix_plats_createur_date", "cree_par", "date_service"),
+        Index("ix_plats_universite_disponible", "id_universite", "est_disponible"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    universite_id: Mapped[int] = mapped_column(
+        "id_universite", ForeignKey("universites.id_universite"), nullable=False
+    )
+    id_universite = synonym("universite_id")
     cree_par: Mapped[int] = mapped_column(ForeignKey("utilisateurs.id"), nullable=False)
     categorie_id: Mapped[int] = mapped_column(ForeignKey("categories.id"), nullable=False)
     nom: Mapped[str] = mapped_column(String(150), nullable=False)
@@ -59,3 +66,39 @@ class Plat(Base):
             return self.prix
         facteur = Decimal(100 - min(80, self.reduction_pourcent)) / Decimal(100)
         return (self.prix * facteur).quantize(Decimal("1"))
+
+
+@event.listens_for(Plat, "before_insert")
+def renseigner_universite_plat(mapper, connexion, plat: Plat) -> None:
+    if plat.universite_id is not None:
+        return
+    universite_id = connexion.execute(
+        text("SELECT id_universite FROM utilisateurs WHERE id = :utilisateur_id"),
+        {"utilisateur_id": plat.cree_par},
+    ).scalar()
+    if universite_id is None:
+        universite_id = connexion.execute(
+            text("SELECT id_universite FROM universites ORDER BY id_universite LIMIT 1")
+        ).scalar()
+        if universite_id is None:
+            connexion.execute(
+                text(
+                    "INSERT INTO universites "
+                    "(code_universite, nom_complet, sigle, type_etablissement, pays, ville, "
+                    "heure_limite_reservation_j1, commission_plateforme, statut) "
+                    "VALUES ('UNIV-DEFAUT', 'Université principale', 'UNIV', 'privee', "
+                    "'Côte d''Ivoire', 'Abidjan', '20:00:00', 0, 'active')"
+                )
+            )
+            universite_id = connexion.execute(
+                text(
+                    "SELECT id_universite FROM universites "
+                    "WHERE code_universite = 'UNIV-DEFAUT'"
+                )
+            ).scalar()
+        connexion.execute(
+            text("UPDATE utilisateurs SET id_universite = :universite_id WHERE id = :utilisateur_id"),
+            {"universite_id": universite_id, "utilisateur_id": plat.cree_par},
+        )
+    if universite_id is not None:
+        plat.universite_id = universite_id

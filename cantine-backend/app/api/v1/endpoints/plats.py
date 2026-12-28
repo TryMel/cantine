@@ -26,7 +26,13 @@ def lister(
     bdd: Session = Depends(obtenir_bdd),
     utilisateur: UtilisateurPublic = Depends(obtenir_utilisateur_courant),
 ) -> list:
-    return service_plat.lister_plats(bdd, date_service)
+    return service_plat.lister_plats(
+        bdd,
+        date_service,
+        universite_id=(
+            None if utilisateur.role == RoleUtilisateur.ADMIN else utilisateur.id_universite
+        ),
+    )
 
 
 @routeur.get("/mes-plats", response_model=list[PlatPublic])
@@ -49,7 +55,13 @@ def creer(
         exiger_role(RoleUtilisateur.DAME_CANTINE, RoleUtilisateur.ADMIN)
     ),
 ):
-    return service_plat.creer_plat(bdd, utilisateur.id, donnees)
+    return service_plat.creer_plat(
+        bdd,
+        utilisateur.id,
+        donnees,
+        universite_id=utilisateur.id_universite,
+        administrateur=utilisateur.role == RoleUtilisateur.ADMIN,
+    )
 
 
 @routeur.patch("/{plat_id}", response_model=PlatPublic)

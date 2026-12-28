@@ -1,4 +1,4 @@
-﻿from datetime import date, datetime
+﻿from datetime import date, datetime, time
 from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 class PlatCreation(BaseModel):
     categorie_id: int
+    id_universite: int | None = Field(default=None, gt=0)
     nom: str = Field(min_length=2, max_length=150)
     description: str | None = None
     prix: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
@@ -17,10 +18,12 @@ class PlatCreation(BaseModel):
 
 
 class PlatModification(BaseModel):
+    categorie_id: int | None = None
     nom: str | None = Field(default=None, min_length=2, max_length=150)
     description: str | None = None
     prix: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
     reduction_pourcent: int | None = Field(default=None, ge=0, le=80)
+    date_service: date | None = None
     quantite_totale: int | None = Field(default=None, gt=0, le=10000)
     quantite_restante: int | None = Field(default=None, ge=0, le=10000)
     max_par_personne: int | None = Field(default=None, gt=0, le=100)
@@ -76,6 +79,15 @@ class PlatPublicLecture(BaseModel):
     id: int
     categorie_id: int
     nom_categorie: str | None = None
+    nom_cantine: str | None = None
+    id_universite: int | None = None
+    code_universite: str | None = None
+    sigle_universite: str | None = None
+    universite_id: int | None = None
+    nom_universite: str | None = None
+    localisation_universite: str | None = None
+    heure_debut_service: time | None = None
+    heure_fin_service: time | None = None
     nom: str
     description: str | None
     url_image: str | None

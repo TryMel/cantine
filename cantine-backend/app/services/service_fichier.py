@@ -6,6 +6,7 @@ from fastapi import HTTPException, UploadFile, status
 from app.noyau.configuration import configuration
 
 DOSSIER_PLATS = Path(__file__).resolve().parents[2] / "televersements" / "plats"
+DOSSIER_PROFILS = Path(__file__).resolve().parents[2] / "televersements" / "profils"
 TYPES_IMAGES = {
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
@@ -38,3 +39,28 @@ async def enregistrer_image_plat(fichier: UploadFile) -> str:
     chemin = DOSSIER_PLATS / nom_fichier
     chemin.write_bytes(contenu)
     return f"/televersements/plats/{nom_fichier}"
+
+
+async def enregistrer_image_profil(fichier: UploadFile) -> str:
+    extension = Path(fichier.filename or "").suffix.lower()
+    if extension not in TYPES_IMAGES or fichier.content_type != TYPES_IMAGES[extension]:
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            "Format image accepté : JPEG, PNG ou WebP.",
+        )
+    contenu = await fichier.read(3 * 1024 * 1024 + 1)
+    if len(contenu) > 3 * 1024 * 1024:
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            "L'image dépasse la taille maximale de 3 Mo.",
+        )
+    if not contenu or not SIGNATURES_IMAGES[extension](contenu):
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            "Le contenu du fichier ne correspond pas à son format.",
+        )
+    DOSSIER_PROFILS.mkdir(parents=True, exist_ok=True)
+    nom_fichier = f"{uuid4().hex}{extension}"
+    chemin = DOSSIER_PROFILS / nom_fichier
+    chemin.write_bytes(contenu)
+    return f"/televersements/profils/{nom_fichier}"

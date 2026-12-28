@@ -1,6 +1,6 @@
 ﻿from datetime import date
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.dependances import obtenir_bdd
@@ -9,8 +9,14 @@ from app.modeles.utilisateur import RoleUtilisateur
 from app.noyau.permissions import exiger_role
 from app.schemas.commande import CommandePublic
 from app.schemas.portefeuille import PortefeuillePublic, TransactionPortefeuillePublic
+from app.schemas.horaire_service import DemandeReversementCreation, DemandeReversementLecture
 from app.schemas.utilisateur import UtilisateurPublic
-from app.services import service_commande, service_portefeuille, service_serialisation
+from app.services import (
+    service_commande,
+    service_portefeuille,
+    service_reversement,
+    service_serialisation,
+)
 
 routeur = APIRouter(prefix="/cantine", tags=["Cantine"])
 exiger_cantine = exiger_role(RoleUtilisateur.DAME_CANTINE)
@@ -85,3 +91,27 @@ def transactions(
     utilisateur: UtilisateurPublic = Depends(exiger_cantine),
 ):
     return service_portefeuille.lister_transactions(bdd, utilisateur.id, limite, avant_id)
+
+
+@routeur.get(
+    "/demandes-reversement", response_model=list[DemandeReversementLecture]
+)
+def demandes_reversement(
+    limite: int = Query(default=50, ge=1, le=100),
+    bdd: Session = Depends(obtenir_bdd),
+    utilisateur: UtilisateurPublic = Depends(exiger_cantine),
+):
+    return service_reversement.lister_demandes_cantine(bdd, utilisateur.id, limite)
+
+
+@routeur.post(
+    "/demandes-reversement",
+    response_model=DemandeReversementLecture,
+    status_code=status.HTTP_201_CREATED,
+)
+def creer_demande_reversement(
+    donnees: DemandeReversementCreation,
+    bdd: Session = Depends(obtenir_bdd),
+    utilisateur: UtilisateurPublic = Depends(exiger_cantine),
+):
+    return service_reversement.creer_demande(bdd, utilisateur.id, donnees)

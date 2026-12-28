@@ -30,6 +30,41 @@ def lister_transactions(
     return depot_portefeuille.transactions_personnel(bdd, portefeuille.id, limite, avant_id)
 
 
+def appliquer_reversement_sans_commit(
+    bdd: Session,
+    personnel_id: int,
+    montant: Decimal,
+    description: str,
+    admin_id: int | None = None,
+) -> TransactionPortefeuille:
+    utilisateur = bdd.get(Utilisateur, personnel_id)
+    if utilisateur is None or utilisateur.role != RoleUtilisateur.DAME_CANTINE:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Compte de cantine introuvable.")
+    portefeuille = depot_portefeuille.obtenir_par_personnel(bdd, personnel_id, verrouiller=True)
+    if portefeuille is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Aucun solde disponible pour ce compte.")
+    if portefeuille.solde_valide < montant:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Le reversement dépasse le solde validé.")
+    portefeuille.solde_valide -= montant
+    transaction = TransactionPortefeuille(
+        portefeuille_id=portefeuille.id,
+        type_transaction=TypeTransaction.REVERSEMENT,
+        montant=montant,
+        description=description.strip(),
+    )
+    bdd.add(transaction)
+    if admin_id is not None:
+        bdd.add(
+            JournalAudit(
+                utilisateur_id=admin_id,
+                action="REVERSEMENT_CANTINE",
+                details=f"Reversement de {montant} FCFA vers {utilisateur.nom_complet} ({description.strip()}).",
+            )
+        )
+    bdd.flush()
+    return transaction
+
+
 def enregistrer_reversement(
     bdd: Session,
     personnel_id: int,
@@ -38,30 +73,9 @@ def enregistrer_reversement(
     admin_id: int | None = None,
 ) -> TransactionPortefeuille:
     try:
-        utilisateur = bdd.get(Utilisateur, personnel_id)
-        if utilisateur is None or utilisateur.role != RoleUtilisateur.DAME_CANTINE:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Compte de cantine introuvable.")
-        portefeuille = depot_portefeuille.obtenir_par_personnel(bdd, personnel_id, verrouiller=True)
-        if portefeuille is None:
-            raise HTTPException(status.HTTP_409_CONFLICT, "Aucun solde disponible pour ce compte.")
-        if portefeuille.solde_valide < montant:
-            raise HTTPException(status.HTTP_409_CONFLICT, "Le reversement dépasse le solde validé.")
-        portefeuille.solde_valide -= montant
-        transaction = TransactionPortefeuille(
-            portefeuille_id=portefeuille.id,
-            type_transaction=TypeTransaction.REVERSEMENT,
-            montant=montant,
-            description=description.strip(),
+        transaction = appliquer_reversement_sans_commit(
+            bdd, personnel_id, montant, description, admin_id
         )
-        bdd.add(transaction)
-        if admin_id is not None:
-            bdd.add(
-                JournalAudit(
-                    utilisateur_id=admin_id,
-                    action="REVERSEMENT_CANTINE",
-                    details=f"Reversement de {montant} FCFA vers {utilisateur.nom_complet} ({description.strip()}).",
-                )
-            )
         bdd.commit()
         bdd.refresh(transaction)
         return transaction

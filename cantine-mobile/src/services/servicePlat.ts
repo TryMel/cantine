@@ -1,8 +1,10 @@
 import { clientApi } from "@/services/clientApi";
-import type { Categorie, CreationPlat, Plat } from "@/types";
+import type { Categorie, CreationPlat, ModificationPlat, Plat } from "@/types";
 
-export async function listerMenuPublic(): Promise<Plat[]> {
-  const { data } = await clientApi.get<Plat[]>("/public/menu");
+export async function listerMenuPublic(universiteId?: number | null): Promise<Plat[]> {
+  const { data } = await clientApi.get<Plat[]>("/public/menu", {
+    params: universiteId ? { universite_id: universiteId } : undefined
+  });
   return data;
 }
 
@@ -18,6 +20,11 @@ export async function listerCategories(): Promise<Categorie[]> {
 
 export async function creerPlat(donnees: CreationPlat): Promise<Plat> {
   const { data } = await clientApi.post<Plat>("/plats/", donnees);
+  return data;
+}
+
+export async function modifierPlat(id: number, donnees: ModificationPlat): Promise<Plat> {
+  const { data } = await clientApi.patch<Plat>(`/plats/${id}`, donnees);
   return data;
 }
 

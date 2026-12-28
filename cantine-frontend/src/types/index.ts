@@ -5,12 +5,15 @@ export type StatutCommande = "ATTENTE_PAIEMENT" | "EN_ATTENTE" | "SERVI" | "ANNU
 export interface Utilisateur {
   id: number;
   nom_complet: string;
-  email: string;
+  email?: string | null;
   telephone?: string | null;
   photo_url?: string | null;
-  matricule_etudiant: string | null;
+  matricule_etudiant?: string | null;
   code_cantine?: string | null;
   etablissement_id?: number | null;
+  id_universite?: number | null;
+  id_campus?: number | null;
+  identifiant_unique?: string | null;
   code_parrainage?: string | null;
   bonus_parrainage?: string | number;
   role: RoleUtilisateur;
@@ -25,12 +28,27 @@ export interface Jetons {
 }
 
 export interface EtablissementPublic {
+  id_universite: number;
+  code_universite: string;
+  sigle: string;
+  nom_complet: string;
+  ville: string;
+  logo_url: string | null;
+  heure_limite_reservation_j1: string | null;
+  campus: CampusPublic[];
+}
+
+export interface CampusPublic {
+  id_campus: number;
+  nom_campus: string;
+  adresse: string | null;
+  est_actif: boolean;
+}
+
+export interface EtablissementAdmin {
   id: number;
   nom: string;
   code_cantine: string;
-}
-
-export interface EtablissementAdmin extends EtablissementPublic {
   telephone: string | null;
   est_actif: boolean;
   idcantine: number | null;
@@ -56,6 +74,8 @@ export interface Plat {
   reduction_pourcent?: number;
   prix_final?: string;
   date_service: string;
+  heure_debut_service?: string | null;
+  heure_fin_service?: string | null;
   quantite_totale: number;
   quantite_restante: number;
   quantite_reservee?: number;
@@ -75,6 +95,7 @@ export interface Commande {
   id: number;
   code_ticket: string | null;
   etudiant_id: number;
+  destinataire_id?: number | null;
   nom_etudiant: string;
   type_commande: TypeCommande;
   date_service: string;
@@ -167,4 +188,56 @@ export interface EntreeAudit {
   details: string | null;
   utilisateur: string;
   cree_le: string;
+}
+
+export interface ProfilCompte extends Utilisateur {
+  profil_etudiant?: ProfilEtudiant | null;
+  profil_cantine?: ProfilCantine | null;
+}
+
+export interface ProfilEtudiant {
+  photo_profil_url?: string | null;
+  filiere?: string | null;
+  niveau?: string | null;
+  preferences_alimentaires?: string | null;
+  allergies?: string | null;
+  groupe_sanguin?: string | null;
+  alias_recuperation?: string | null;
+  theme_prefere?: "CLAIR" | "SOMBRE" | "SYSTEME";
+  notifications_actives?: boolean;
+}
+
+export interface OptionsProfilEtudiant {
+  niveaux: string[];
+  filieres_par_niveau: Record<string, string[]>;
+  preferences_alimentaires: string[];
+  allergies: string[];
+  groupes_sanguins: string[];
+}
+
+export interface ProfilCantine {
+  nom_cantine?: string | null;
+  logo_url?: string | null;
+  description_cantine?: string | null;
+  emplacement?: string | null;
+  horaires_service?: string | null;
+  telephone_reversement?: string | null;
+  notifications_commandes?: boolean;
+}
+
+export interface UniversiteAdmin extends EtablissementPublic {
+  statut: string;
+  type_etablissement?: string | null;
+  adresse?: string | null;
+  telephone?: string | null;
+  email?: string | null;
+  description?: string | null;
+}
+
+export interface StatistiquesUniversite {
+  nb_etudiants?: number;
+  nb_cantines?: number;
+  nb_campus?: number;
+  nb_commandes?: number;
+  [cle: string]: number | string | undefined;
 }

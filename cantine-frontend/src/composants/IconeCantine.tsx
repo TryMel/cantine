@@ -55,14 +55,14 @@ const dessins: Record<NomIcone, ReactNode> = {
       <path d="M10.5 16.5a6.5 6.5 0 0 1 4-4.5" stroke="#FFF8EE" strokeWidth="1.8" strokeLinecap="round" fill="none" />
       <circle cx="16" cy="8.5" r="2" fill="#C84B20" {...trait} />
       <rect x="4" y="19" width="24" height="4" rx="2" fill="#C84B20" {...trait} />
-      <path d="M11 4.5c0-1.3 1.2-1.5 1.2-2.5M21 4.5c0-1.3 1.2-1.5 1.2-2.5" stroke="#1F7A4C" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+      <path d="M11 4.5c0-1.3 1.2-1.5 1.2-2.5M21 4.5c0-1.3 1.2-1.5 1.2-2.5" stroke="#C84B20" strokeWidth="1.8" strokeLinecap="round" fill="none" />
     </>
   ),
   plat: (
     <>
       <path d="M5 15h22c0 6-4.5 10-11 10S5 21 5 15Z" fill="#C84B20" {...trait} />
       <path d="M7 15a9 9 0 0 1 18 0" fill="#FFF8EE" {...trait} />
-      <circle cx="13" cy="12" r="2" fill="#1F7A4C" />
+      <circle cx="13" cy="12" r="2" fill="#F59E0B" />
       <circle cx="18.5" cy="11.5" r="2.2" fill="#F59E0B" />
       <path d="M3.5 15h25" {...trait} />
       <path d="M12 6.5c0-1.2 1-1.5 1-2.5M16 5.5c0-1.2 1-1.5 1-2.5M20 6.5c0-1.2 1-1.5 1-2.5" stroke="#C84B20" strokeWidth="1.6" strokeLinecap="round" fill="none" />
@@ -100,7 +100,7 @@ const dessins: Record<NomIcone, ReactNode> = {
   ),
   etudiant: (
     <>
-      <path d="M3 13 16 6l13 7-13 7-13-7Z" fill="#3B6E8C" {...trait} />
+      <path d="M3 13 16 6l13 7-13 7-13-7Z" fill="#F59E0B" {...trait} />
       <path d="M8.5 16v6.5c0 1.8 3.4 3.5 7.5 3.5s7.5-1.7 7.5-3.5V16" fill="#F59E0B" {...trait} />
       <path d="M27 14v8" stroke="#C84B20" strokeWidth="2.2" strokeLinecap="round" />
       <circle cx="27" cy="23" r="1.8" fill="#C84B20" />

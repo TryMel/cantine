@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { IconeCantine } from "@/composants/IconeCantine";
 import { utiliserMagasinToast } from "@/magasins/magasinToast";
+import { utiliserMagasinAuth } from "@/magasins/magasinAuth";
 import type { Commande } from "@/types";
 import { formaterDate } from "@/utilitaires/aides/formatDate";
 import { formaterMonnaie } from "@/utilitaires/aides/formatMonnaie";
@@ -14,6 +15,7 @@ interface Proprietes {
 
 export function BadgeTicket({ ticket, misEnAvant = false }: Proprietes) {
   const notifier = utiliserMagasinToast((etat) => etat.notifier);
+  const utilisateur = utiliserMagasinAuth((etat) => etat.utilisateur);
   const [copie, definirCopie] = useState(false);
   const servi = ticket.statut === "SERVI";
   const annule = ticket.statut === "ANNULE";
@@ -50,8 +52,10 @@ export function BadgeTicket({ ticket, misEnAvant = false }: Proprietes) {
         <div className="flex items-center gap-1.5 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900">
           <IconeCantine nom="cadeau" taille={15} />
           <span>
-            Offert à <strong>{ticket.destinataire_nom}</strong>
-            {ticket.destinataire_contact ? ` (${ticket.destinataire_contact})` : ""}
+            {ticket.destinataire_id === utilisateur?.id
+              ? <>Offert par <strong>{ticket.nom_etudiant}</strong></>
+              : <>Offert à <strong>{ticket.destinataire_nom}</strong></>}
+            {ticket.destinataire_id !== utilisateur?.id && ticket.destinataire_contact ? ` (${ticket.destinataire_contact})` : ""}
             {ticket.message_cadeau ? ` — « ${ticket.message_cadeau} »` : ""}
           </span>
         </div>

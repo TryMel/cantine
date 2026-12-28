@@ -7,6 +7,7 @@ import { utiliserMagasinAuth } from "@/magasins/magasinAuth";
 import { utiliserMagasinPanier } from "@/magasins/magasinPanier";
 import type { RoleUtilisateur } from "@/types";
 import { routesRole } from "@/utilitaires/constantes/routes";
+import { appliquerThemeInterface } from "@/utilitaires/theme";
 
 interface LienNav {
   icone: NomIcone;
@@ -20,6 +21,7 @@ const navigation: Record<RoleUtilisateur, LienNav[]> = {
     { icone: "plat", titre: "Menu", court: "Menu", href: "/etudiant/menu" },
     { icone: "panier", titre: "Panier", court: "Panier", href: "/etudiant/panier" },
     { icone: "ticket", titre: "Tickets", court: "Tickets", href: "/etudiant/tickets" },
+    { icone: "file", titre: "Notifications", court: "Alertes", href: "/etudiant/notifications" },
     { icone: "parrainage", titre: "Profil", court: "Profil", href: "/etudiant/profil" }
   ],
   DAME_CANTINE: [
@@ -27,11 +29,16 @@ const navigation: Record<RoleUtilisateur, LienNav[]> = {
     { icone: "cuisiniere", titre: "Plats", court: "Plats", href: "/cantine/plats" },
     { icone: "file", titre: "File", court: "File", href: "/cantine/liste-attente" },
     { icone: "valider", titre: "Valider", court: "Valider", href: "/cantine/validation" },
-    { icone: "solde", titre: "Solde", court: "Solde", href: "/cantine/solde" }
+    { icone: "solde", titre: "Solde", court: "Solde", href: "/cantine/solde" },
+    { icone: "file", titre: "Notifications", court: "Alertes", href: "/cantine/notifications" },
+    { icone: "horloge", titre: "Horaires", court: "Horaires", href: "/cantine/horaires" },
+    { icone: "parrainage", titre: "Mon compte", court: "Compte", href: "/cantine/profil" }
   ],
   ADMIN: [
     { icone: "stats", titre: "Aperçu", court: "Aperçu", href: "/admin/tableau-de-bord" },
-    { icone: "ecole", titre: "Écoles", court: "Écoles", href: "/admin/utilisateurs" },
+    { icone: "ecole", titre: "Universités", court: "Universités", href: "/admin/universites" },
+    { icone: "etudiant", titre: "Comptes", court: "Comptes", href: "/admin/utilisateurs" },
+    { icone: "file", titre: "Annonces", court: "Annonces", href: "/admin/annonces" },
     { icone: "carte", titre: "Finance", court: "Finance", href: "/admin/transactions" },
     { icone: "reglages", titre: "Réglages", court: "Réglages", href: "/admin/parametres" }
   ]
@@ -61,6 +68,7 @@ export function Coquille({ children }: PropsWithChildren) {
 
   function quitter(): void {
     deconnecter();
+    appliquerThemeInterface("SYSTEME");
     void router.push("/connexion");
   }
 

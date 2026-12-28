@@ -17,6 +17,7 @@ from app.modeles.commande import (
     TypeCommande,
 )
 from app.modeles.paiement import OperateurPaiement, Paiement, StatutTransaction
+from app.modeles.notification import NotificationUtilisateur
 from app.modeles.plat import Plat
 from app.modeles.portefeuille import PortefeuilleCantine, TransactionPortefeuille
 from app.modeles.utilisateur import RoleUtilisateur, Utilisateur
@@ -114,6 +115,12 @@ def test_webhook_paye_est_idempotent_et_genere_un_ticket(
             select(PortefeuilleCantine).where(PortefeuilleCantine.personnel_id == dame_id)
         )
         transactions = list(bdd.scalars(select(TransactionPortefeuille)))
+        notification_solde = bdd.scalar(
+            select(NotificationUtilisateur).where(
+                NotificationUtilisateur.utilisateur_id == dame_id,
+                NotificationUtilisateur.type_notification == "NOUVELLE_COMMANDE",
+            )
+        )
         assert plat is not None and plat.quantite_restante == 1 and plat.quantite_reservee == 0
         assert commande is not None and commande.statut == StatutCommande.EN_ATTENTE
         assert commande.code_ticket and commande.code_ticket.startswith("CANT-")
@@ -121,6 +128,9 @@ def test_webhook_paye_est_idempotent_et_genere_un_ticket(
         assert paiement is not None and paiement.statut == StatutTransaction.REUSSI
         assert portefeuille is not None and portefeuille.solde_en_attente == Decimal("1250")
         assert len(transactions) == 1
+        assert notification_solde is not None
+        assert "1250 FCFA" in notification_solde.message
+        assert "en attente de validation dans votre solde" in notification_solde.message
 
 
 def test_menu_public_ne_revele_aucune_donnee_interne(
@@ -296,10 +306,7 @@ def test_endpoint_initier_cree_une_commande_et_renvoie_la_charge(
     assert inscription.status_code == 201
     connexion = client.post(
         "/api/v1/auth/connexion",
-        json={
-            "email": "etudiant-endpoint@example.com",
-            "mot_de_passe": "MotDePasseRobuste123",
-        },
+        json={"matricule_etudiant": "ETU-DJAMO"},
     )
     jeton = connexion.json()["jeton_acces"]
 

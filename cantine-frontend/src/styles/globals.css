@@ -3,6 +3,7 @@
 @tailwind utilities;
 
 :root { color-scheme: light; }
+:root[data-theme="SOMBRE"] { color-scheme: dark; }
 * { box-sizing: border-box; }
 
 body {
@@ -67,3 +68,22 @@ button, input, select, textarea { font: inherit; }
 }
 
 .tabular-nums { font-variant-numeric: tabular-nums; }
+
+html[data-theme="SOMBRE"] body { background-color: #1c1c1e; color: #fafafa; }
+html[data-theme="SOMBRE"] .carte,
+html[data-theme="SOMBRE"] .champ input,
+html[data-theme="SOMBRE"] .champ select,
+html[data-theme="SOMBRE"] .champ textarea,
+html[data-theme="SOMBRE"] .bg-white { background-color: #18181b !important; }
+html[data-theme="SOMBRE"] .bg-sable,
+html[data-theme="SOMBRE"] .bg-creme { background-color: #27272a !important; }
+html[data-theme="SOMBRE"] .bg-encre { background-color: #18181b !important; }
+html[data-theme="SOMBRE"] .border-bord,
+html[data-theme="SOMBRE"] .carte { border-color: #3f3f46 !important; }
+html[data-theme="SOMBRE"] [class~="text-encre"],
+html[data-theme="SOMBRE"] [class*="text-encre/"] { color: #e4e4e7 !important; }
+html[data-theme="SOMBRE"] .message-erreur { background-color: #4c0519; border-color: #881337; color: #fecdd3; }
+html[data-theme="SOMBRE"] .message-succes { background-color: #052e16; border-color: #14532d; color: #bbf7d0; }
+html[data-theme="SOMBRE"] input,
+html[data-theme="SOMBRE"] select,
+html[data-theme="SOMBRE"] textarea { color-scheme: dark; }

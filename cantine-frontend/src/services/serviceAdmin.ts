@@ -5,12 +5,92 @@ import type {
   PaiementAdmin,
   ResumeAdmin,
   RoleUtilisateur,
+  StatistiquesUniversite,
   TransactionPortefeuille,
+  UniversiteAdmin,
   Utilisateur
 } from "@/types";
 
+export interface AnnoncePlateforme {
+  id: number;
+  titre: string;
+  contenu: string;
+  est_active: boolean;
+  cree_le: string;
+}
+
+export async function listerAnnoncesAdmin(): Promise<AnnoncePlateforme[]> {
+  const { data } = await clientApi.get<AnnoncePlateforme[]>("/api/v1/admin/annonces");
+  return data;
+}
+
+export async function creerAnnoncePlateforme(donnees: {
+  titre: string;
+  contenu: string;
+}): Promise<AnnoncePlateforme> {
+  const { data } = await clientApi.post<AnnoncePlateforme>(
+    "/api/v1/admin/annonces",
+    donnees
+  );
+  return data;
+}
+
+export async function modifierStatutAnnonce(
+  id: number,
+  estActive: boolean
+): Promise<AnnoncePlateforme> {
+  const { data } = await clientApi.patch<AnnoncePlateforme>(
+    `/api/v1/admin/annonces/${id}/statut`,
+    { est_active: estActive }
+  );
+  return data;
+}
+
 export async function obtenirResumeAdmin(): Promise<ResumeAdmin> {
   const { data } = await clientApi.get<ResumeAdmin>("/api/v1/admin/resume");
+  return data;
+}
+
+export async function listerUniversitesAdmin(filtres: {
+  statut?: string;
+  ville?: string;
+  type_etablissement?: string;
+  recherche?: string;
+} = {}): Promise<UniversiteAdmin[]> {
+  const { data } = await clientApi.get<UniversiteAdmin[]>("/api/v1/admin/universites", { params: filtres });
+  return data;
+}
+
+export async function creerUniversite(donnees: Partial<UniversiteAdmin>): Promise<UniversiteAdmin> {
+  const { data } = await clientApi.post<UniversiteAdmin>("/api/v1/admin/universites", donnees);
+  return data;
+}
+
+export async function obtenirUniversite(id: number): Promise<UniversiteAdmin> {
+  const { data } = await clientApi.get<UniversiteAdmin>(`/api/v1/admin/universites/${id}`);
+  return data;
+}
+
+export async function modifierUniversite(id: number, donnees: Partial<UniversiteAdmin>): Promise<UniversiteAdmin> {
+  const { data } = await clientApi.put<UniversiteAdmin>(`/api/v1/admin/universites/${id}`, donnees);
+  return data;
+}
+
+export async function modifierStatutUniversite(id: number, statut: string): Promise<UniversiteAdmin> {
+  const { data } = await clientApi.patch<UniversiteAdmin>(`/api/v1/admin/universites/${id}/statut`, { statut });
+  return data;
+}
+
+export async function ajouterCampusUniversite(id: number, nomCampus: string, adresse?: string): Promise<UniversiteAdmin> {
+  const { data } = await clientApi.post<UniversiteAdmin>(`/api/v1/admin/universites/${id}/campus`, {
+    nom_campus: nomCampus,
+    adresse
+  });
+  return data;
+}
+
+export async function obtenirStatistiquesUniversite(id: number): Promise<StatistiquesUniversite> {
+  const { data } = await clientApi.get<StatistiquesUniversite>(`/api/v1/admin/universites/${id}/statistiques`);
   return data;
 }
 
@@ -91,6 +171,38 @@ export async function enregistrerReversement(donnees: {
   description: string;
 }): Promise<TransactionPortefeuille> {
   const { data } = await clientApi.post<TransactionPortefeuille>("/api/v1/admin/reversements", donnees);
+  return data;
+}
+
+export interface DemandeReversementAdmin {
+  id: number;
+  utilisateur_id: number;
+  nom_cantine: string | null;
+  nom_responsable: string | null;
+  montant: number;
+  numero_reception: string;
+  statut: "EN_ATTENTE" | "EFFECTUE" | "REFUSE";
+  motif: string | null;
+  cree_le: string;
+  traitee_le: string | null;
+}
+
+export async function listerDemandesReversementAdmin(): Promise<DemandeReversementAdmin[]> {
+  const { data } = await clientApi.get<DemandeReversementAdmin[]>(
+    "/api/v1/admin/demandes-reversement"
+  );
+  return data;
+}
+
+export async function traiterDemandeReversementAdmin(
+  id: number,
+  statut: "EFFECTUE" | "REFUSE",
+  motif?: string
+): Promise<DemandeReversementAdmin> {
+  const { data } = await clientApi.patch<DemandeReversementAdmin>(
+    `/api/v1/admin/demandes-reversement/${id}`,
+    { statut, motif }
+  );
   return data;
 }
 

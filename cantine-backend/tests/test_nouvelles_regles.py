@@ -11,7 +11,7 @@ from app.modeles.plat import Plat
 from app.modeles.utilisateur import RoleUtilisateur, Utilisateur
 
 
-def test_cantine_inscription_libre_et_connexion_code_marchand(client, fabrique_session: sessionmaker[Session]) -> None:
+def test_cantine_inscription_libre_et_connexion_matricule_sans_mot_de_passe(client, fabrique_session: sessionmaker[Session]) -> None:
     resp = client.post(
         "/api/v1/auth/inscription-cantine",
         json={
@@ -19,7 +19,6 @@ def test_cantine_inscription_libre_et_connexion_code_marchand(client, fabrique_s
             "code_cantine": "SOLEIL01",
             "nom_complet": "Maman Aïcha",
             "telephone": "0700001122",
-            "mot_de_passe": "secret123",
         },
     )
     assert resp.status_code == 201
@@ -32,13 +31,18 @@ def test_cantine_inscription_libre_et_connexion_code_marchand(client, fabrique_s
         assert etab is not None
         assert etab.nom == "Lycée Soleil"
 
-    # Connexion par code cantine marchand
+    # L'identifiant personnel est distinct du code marchand.
     login = client.post(
         "/api/v1/auth/connexion",
-        json={"code_cantine": "soleil01", "mot_de_passe": "secret123"},
+        json={"identifiant_unique": donnees["utilisateur"]["identifiant_unique"]},
     )
     assert login.status_code == 200
     assert login.json()["utilisateur"]["code_cantine"] == "SOLEIL01"
+    code_marchand = client.post(
+        "/api/v1/auth/connexion",
+        json={"code_cantine": "SOLEIL01"},
+    )
+    assert code_marchand.status_code == 401
 
 
 def test_etudiant_inscription_tag_parrainage_cadeau_et_reduction(

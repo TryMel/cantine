@@ -8,6 +8,7 @@ import { EtatChargement } from "@/composants/EtatChargement";
 import { IconeCantine } from "@/composants/IconeCantine";
 import { messageErreur } from "@/services/clientApi";
 import { listerMesTickets } from "@/services/serviceCommande";
+import { modifierMonCompte, obtenirMonCompte } from "@/services/serviceCompte";
 import type { Commande } from "@/types";
 
 type Filtre = "ACTIFS" | "CADEAUX" | "HISTORIQUE";
@@ -18,6 +19,9 @@ export default function TicketsEtudiant() {
   const [chargement, definirChargement] = useState(true);
   const [erreur, definirErreur] = useState("");
   const [onglet, definirOnglet] = useState<Filtre>("ACTIFS");
+  const [alias, definirAlias] = useState("");
+  const [aliasEnCours, definirAliasEnCours] = useState(false);
+  const [confirmationAlias, definirConfirmationAlias] = useState("");
 
   useEffect(() => {
     if (!routeur.isReady) return;
@@ -25,7 +29,32 @@ export default function TicketsEtudiant() {
       .then(definirTickets)
       .catch((cause: unknown) => definirErreur(messageErreur(cause)))
       .finally(() => definirChargement(false));
+    void obtenirMonCompte()
+      .then((compte) => definirAlias(compte.profil_etudiant?.alias_recuperation ?? ""))
+      .catch((cause: unknown) => definirErreur(messageErreur(cause)));
   }, [routeur.isReady]);
+
+  async function enregistrerAlias(): Promise<void> {
+    const aliasNormalise = alias.trim().toUpperCase();
+    if (!/^[A-Z0-9._-]{3,30}$/.test(aliasNormalise)) {
+      definirErreur("L’alias doit contenir 3 à 30 lettres, chiffres, points, tirets ou tirets bas.");
+      return;
+    }
+    definirErreur("");
+    definirConfirmationAlias("");
+    definirAliasEnCours(true);
+    try {
+      const compte = await modifierMonCompte({
+        profil_etudiant: { alias_recuperation: aliasNormalise }
+      });
+      definirAlias(compte.profil_etudiant?.alias_recuperation ?? aliasNormalise);
+      definirConfirmationAlias("Alias enregistré. Le ticket apparaîtra ici après confirmation du paiement.");
+    } catch (cause) {
+      definirErreur(messageErreur(cause));
+    } finally {
+      definirAliasEnCours(false);
+    }
+  }
 
   const codeMisEnAvant = typeof routeur.query.code === "string" ? routeur.query.code : "";
   const listes = useMemo(() => ({
@@ -46,6 +75,20 @@ export default function TicketsEtudiant() {
           <button className={`onglet ${onglet === "HISTORIQUE" ? "onglet-actif" : ""}`} onClick={() => definirOnglet("HISTORIQUE")} type="button">Passés ({listes.historique.length})</button>
         </div>
       </div>
+
+      <section className="carte mb-5 grid gap-3 p-5 sm:grid-cols-[1fr_auto] sm:items-end">
+        <div>
+          <h2 className="font-extrabold">Recevoir un ticket offert</h2>
+          <p className="mt-1 text-sm text-encre/65">Créez un alias unique et communiquez-le au payeur. Le ticket sera visible ici une fois le paiement confirmé.</p>
+          <label className="champ mt-3 block">Mon alias de réception
+            <input autoCapitalize="characters" maxLength={30} onChange={(e) => definirAlias(e.target.value.toUpperCase())} placeholder="Ex. AWA2026" value={alias} />
+          </label>
+          {confirmationAlias ? <p className="message-succes mt-2">{confirmationAlias}</p> : null}
+        </div>
+        <button className="bouton-contour" disabled={aliasEnCours} onClick={() => void enregistrerAlias()} type="button">
+          {aliasEnCours ? "Enregistrement…" : "Enregistrer mon alias"}
+        </button>
+      </section>
 
       {chargement ? <EtatChargement nombre={2} variante="cartes" /> : erreur && tickets.length === 0 ? (
         <p className="message-erreur">{erreur}</p>

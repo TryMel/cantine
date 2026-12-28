@@ -1,0 +1,22 @@
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: cantine
+      MYSQL_USER: cantine_user
+      MYSQL_PASSWORD: ${CANTINE_MYSQL_PASSWORD:?Local MySQL password is required}
+      MYSQL_ROOT_PASSWORD: ${CANTINE_MYSQL_ROOT_PASSWORD:?Local MySQL root password is required}
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    ports:
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - mysql_mobile_local:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$${MYSQL_ROOT_PASSWORD}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  mysql_mobile_local:

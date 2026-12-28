@@ -1,9 +1,18 @@
-import axios, { type InternalAxiosRequestConfig } from "axios";
+﻿import axios, { type InternalAxiosRequestConfig } from "axios";
 
 import { utiliserMagasinAuth } from "@/magasin/magasinAuth";
 
-const adresseApi =
-  process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
+export const adresseApi = (
+  process.env.EXPO_PUBLIC_API_URL ?? "http://192.168.1.65:8000/api/v1"
+).replace(/\/+$/, "");
+
+export const origineApi = adresseApi.replace(/\/api\/v1$/, "");
+
+export function urlImageComplete(chemin: string | null | undefined): string | null {
+  if (!chemin) return null;
+  if (chemin.startsWith("http://") || chemin.startsWith("https://")) return chemin;
+  return `${origineApi}${chemin.startsWith("/") ? chemin : `/${chemin}`}`;
+}
 
 export const clientApi = axios.create({
   baseURL: adresseApi,
@@ -74,18 +83,16 @@ export function messageErreur(erreur: unknown): string {
     if (typeof detail === "string") return detail;
     if (Array.isArray(detail)) {
       const messages = detail
-        .map((element) => {
-          if (typeof element === "string") return element;
-          if (typeof element === "object" && element !== null && "msg" in element) {
-            return String(element.msg);
-          }
+        .map((el) => {
+          if (typeof el === "string") return el;
+          if (typeof el === "object" && el !== null && "msg" in el) return String(el.msg);
           return "";
         })
         .filter(Boolean);
       return messages.join("\n") || "Les informations envoyées sont invalides.";
     }
     if (!erreur.response) {
-      return "Impossible de joindre le serveur. Vérifiez l'adresse API et le réseau.";
+      return `Impossible de joindre le serveur (${origineApi}). Vérifiez que le backend tourne et que votre téléphone est sur le même Wi-Fi.`;
     }
     return "Le service est momentanément indisponible.";
   }

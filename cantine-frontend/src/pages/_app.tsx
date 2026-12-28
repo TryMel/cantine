@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import { ZoneToasts } from "@/composants/ZoneToasts";
 import { utiliserMagasinAuth } from "@/magasins/magasinAuth";
 import { utiliserMagasinPanier } from "@/magasins/magasinPanier";
+import { synchroniserThemeInterface } from "@/utilitaires/theme";
 import "@/styles/globals.css";
 
 const jakarta = Plus_Jakarta_Sans({
@@ -31,18 +32,20 @@ export default function Application({ Component, pageProps }: AppProps) {
     ) || ["/connexion", "/inscription"].includes(routeur.pathname);
 
   useEffect(() => {
+    const desabonnerTheme = synchroniserThemeInterface();
     void utiliserMagasinAuth.persist.rehydrate();
     void utiliserMagasinPanier.persist.rehydrate();
-    if (!("serviceWorker" in navigator)) return;
+    if (!("serviceWorker" in navigator)) return desabonnerTheme;
     if (process.env.NODE_ENV !== "production") {
       void navigator.serviceWorker
         .getRegistrations()
         .then((enregistrements) =>
           Promise.all(enregistrements.map((enregistrement) => enregistrement.unregister()))
         );
-      return;
+      return desabonnerTheme;
     }
     void navigator.serviceWorker.register("/sw.js");
+    return desabonnerTheme;
   }, []);
 
   return (

@@ -4,6 +4,11 @@ import { create } from "zustand";
 import type { ArticlePanier, Jetons, RoleUtilisateur, TypeCommande, Utilisateur } from "@/types";
 
 const CLE_SESSION = "cantine-session";
+type ThemePrefere = "CLAIR" | "SOMBRE" | "SYSTEME";
+
+function themeUtilisateur(utilisateur: Utilisateur): ThemePrefere {
+  return utilisateur.profil_etudiant?.theme_prefere ?? "CLAIR";
+}
 
 interface SessionSecurisee {
   jeton_acces: string;
@@ -13,6 +18,7 @@ interface SessionSecurisee {
 
 interface EtatMagasinAuth {
   utilisateur: Utilisateur | null;
+  themeApplication: ThemePrefere;
   jetonAcces: string | null;
   jetonActualisation: string | null;
   panier: ArticlePanier[];
@@ -20,6 +26,7 @@ interface EtatMagasinAuth {
   erreurInitialisation: string | null;
   initialiser: () => Promise<void>;
   connecter: (jetons: Jetons) => Promise<void>;
+  mettreAJourUtilisateur: (utilisateur: Utilisateur) => Promise<void>;
   deconnecter: () => Promise<void>;
   definirJetonAcces: (jeton: string) => Promise<void>;
   ajouterAuPanier: (article: ArticlePanier) => void;
@@ -47,6 +54,7 @@ function estSessionSecurisee(valeur: unknown): valeur is SessionSecurisee {
 
 export const utiliserMagasinAuth = create<EtatMagasinAuth>((definir, obtenir) => ({
   utilisateur: null,
+  themeApplication: "CLAIR",
   jetonAcces: null,
   jetonActualisation: null,
   panier: [],
@@ -64,6 +72,7 @@ export const utiliserMagasinAuth = create<EtatMagasinAuth>((definir, obtenir) =>
       }
       definir({
         utilisateur: valeur.utilisateur,
+        themeApplication: themeUtilisateur(valeur.utilisateur),
         jetonAcces: valeur.jeton_acces,
         jetonActualisation: valeur.jeton_actualisation
       });
@@ -87,15 +96,30 @@ export const utiliserMagasinAuth = create<EtatMagasinAuth>((definir, obtenir) =>
     await SecureStore.setItemAsync(CLE_SESSION, JSON.stringify(session));
     definir({
       utilisateur: jetons.utilisateur,
+      themeApplication: themeUtilisateur(jetons.utilisateur),
       jetonAcces: jetons.jeton_acces,
       jetonActualisation: jetons.jeton_actualisation,
       erreurInitialisation: null
     });
   },
+  mettreAJourUtilisateur: async (utilisateur) => {
+    const etat = obtenir();
+    if (!etat.jetonAcces || !etat.jetonActualisation) {
+      throw new Error("Session absente. Reconnectez-vous pour modifier votre profil.");
+    }
+    const session: SessionSecurisee = {
+      jeton_acces: etat.jetonAcces,
+      jeton_actualisation: etat.jetonActualisation,
+      utilisateur
+    };
+    await SecureStore.setItemAsync(CLE_SESSION, JSON.stringify(session));
+    definir({ utilisateur, themeApplication: themeUtilisateur(utilisateur) });
+  },
   deconnecter: async () => {
     await SecureStore.deleteItemAsync(CLE_SESSION);
     definir({
       utilisateur: null,
+      themeApplication: "CLAIR",
       jetonAcces: null,
       jetonActualisation: null,
       panier: []

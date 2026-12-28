@@ -1,15 +1,52 @@
 from sqlalchemy import select
 
 from app.bdd.session import SessionLocale
-from app.modeles import Categorie, ParametreSysteme, PortefeuilleCantine, RoleUtilisateur, Utilisateur
+from app.modeles import (
+    Categorie,
+    ParametreSysteme,
+    PortefeuilleCantine,
+    RoleUtilisateur,
+    StatutUniversite,
+    TypeEtablissement,
+    Universite,
+    Utilisateur,
+)
 from app.noyau.configuration import configuration
 from app.noyau.securite import hacher_mot_de_passe
 
 CATEGORIES_DEFAUT = ("Plats principaux", "Accompagnements", "Boissons", "Desserts")
+UNIVERSITES_PUBLIQUES_DEFAUT = (
+    ("UNIV-ABO-01", "Université Alassane Ouattara", "UAO", "Bouaké"),
+    ("UNIV-MAN-01", "Université de Man", "UMan", "Man"),
+    ("UNIV-FHB-01", "Université Félix Houphouët-Boigny", "UFHB", "Abidjan"),
+    ("UNIV-JLG-01", "Université Jean Lorougnon Guédé", "UJLoG", "Daloa"),
+    ("UNIV-NA-01", "Université Nangui Abrogoua", "UNA", "Abidjan"),
+    ("UNIV-PGC-01", "Université Peleforo Gon Coulibaly", "UPGC", "Korhogo"),
+    ("UNIV-UVCI-01", "Université Virtuelle de Côte d'Ivoire", "UVCI", "Abidjan"),
+)
 
 
 def initialiser_bdd() -> None:
     with SessionLocale.begin() as bdd:
+        for code, nom, sigle, ville in UNIVERSITES_PUBLIQUES_DEFAUT:
+            existante = bdd.scalar(
+                select(Universite).where(
+                    (Universite.code_universite == code)
+                    | (Universite.nom_complet == nom)
+                )
+            )
+            if existante is None:
+                bdd.add(
+                    Universite(
+                        code_universite=code,
+                        nom_complet=nom,
+                        sigle=sigle,
+                        type_etablissement=TypeEtablissement.PUBLIQUE,
+                        ville=ville,
+                        statut=StatutUniversite.ACTIVE,
+                    )
+                )
+
         comptes = (
             (
                 configuration.admin_nom,

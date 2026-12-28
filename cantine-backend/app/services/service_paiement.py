@@ -15,7 +15,9 @@ from app.modeles.portefeuille import (
     TransactionPortefeuille,
     TypeTransaction,
 )
+from app.modeles.universite import StatutUniversite, Universite
 from app.services.service_djamo import creer_charge_djamo, rembourser_charge_djamo, verifier_charge_djamo
+from app.services import service_notification
 from app.utilitaires.generateur_code import generer_code_ticket
 
 
@@ -198,6 +200,34 @@ def _evenement_paye(
     paiement.statut = StatutTransaction.REUSSI
     paiement.statut_djamo = "paid"
     paiement.paye_le = _maintenant_utc()
+    service_notification.creer_notification(
+        bdd,
+        commande.etudiant_id,
+        "TICKET_PRET",
+        "Votre ticket est prêt",
+        f"Le paiement est confirmé. Présentez le ticket {commande.code_ticket} à la cantine.",
+        "/etudiant/tickets",
+    )
+    if commande.destinataire_id is not None:
+        service_notification.creer_notification(
+            bdd,
+            commande.destinataire_id,
+            "TICKET_OFFERT",
+            "Un ticket vous a été offert",
+            f"Le paiement est confirmé. Votre ticket {commande.code_ticket} est disponible.",
+            "/etudiant/tickets",
+        )
+    service_notification.creer_notification(
+        bdd,
+        personnel_id,
+        "NOUVELLE_COMMANDE",
+        "Nouvelle commande payée",
+        (
+            f"Une commande de {paiement.montant} FCFA (ticket {commande.code_ticket}) "
+            "attend d'être remise. Ce montant est en attente de validation dans votre solde."
+        ),
+        "/cantine/liste-attente",
+    )
 
 
 def traiter_evenement_djamo(bdd: Session, evenement: dict[str, object]) -> str:
@@ -289,6 +319,12 @@ async def initier_paiement_djamo(
     )
     if commande is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Commande introuvable.")
+    universite = bdd.get(Universite, commande.universite_id)
+    if universite is None or universite.statut != StatutUniversite.ACTIVE:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Les paiements sont désactivés pour cette université.",
+        )
     if commande.statut != StatutCommande.ATTENTE_PAIEMENT:
         raise HTTPException(status.HTTP_409_CONFLICT, "La commande ne peut pas être payée.")
 

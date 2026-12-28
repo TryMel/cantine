@@ -37,6 +37,7 @@ async def initier(
         donnees.type_commande,
         [(article.plat_id, article.quantite) for article in donnees.articles],
         est_cadeau=donnees.est_cadeau,
+        alias_destinataire=donnees.alias_destinataire,
         destinataire_nom=donnees.destinataire_nom,
         destinataire_contact=donnees.destinataire_contact,
         message_cadeau=donnees.message_cadeau,

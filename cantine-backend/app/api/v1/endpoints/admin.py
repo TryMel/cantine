@@ -18,12 +18,16 @@ from app.modeles.portefeuille import PortefeuilleCantine
 from app.modeles.utilisateur import RoleUtilisateur, Utilisateur
 from app.noyau.permissions import exiger_role
 from app.schemas.portefeuille import ReversementCreation, TransactionPortefeuillePublic
+from app.schemas.horaire_service import (
+    DemandeReversementAction,
+    DemandeReversementLecture,
+)
 from app.schemas.utilisateur import (
     ModificationActivation,
     UtilisateurAdministration,
     UtilisateurPublic,
 )
-from app.services import service_admin, service_portefeuille
+from app.services import service_admin, service_portefeuille, service_reversement
 from app.services.service_paiement import rembourser_paiement_djamo
 
 routeur = APIRouter(prefix="/admin", tags=["Administration"])
@@ -273,6 +277,36 @@ def reversement(
 ):
     return service_portefeuille.enregistrer_reversement(
         bdd, donnees.personnel_id, donnees.montant, donnees.description, admin_id=utilisateur.id
+    )
+
+
+@routeur.get(
+    "/demandes-reversement",
+    response_model=list[DemandeReversementLecture],
+)
+def demandes_reversement(
+    statut: str | None = None,
+    limite: int = 100,
+    bdd: Session = Depends(obtenir_bdd),
+    utilisateur: UtilisateurPublic = Depends(exiger_admin),
+):
+    del utilisateur
+    limite = min(max(limite, 1), 200)
+    return service_reversement.lister_demandes_admin(bdd, statut, limite)
+
+
+@routeur.patch(
+    "/demandes-reversement/{demande_id}",
+    response_model=DemandeReversementLecture,
+)
+def traiter_demande_reversement(
+    demande_id: int,
+    donnees: DemandeReversementAction,
+    bdd: Session = Depends(obtenir_bdd),
+    utilisateur: UtilisateurPublic = Depends(exiger_admin),
+):
+    return service_reversement.traiter_demande(
+        bdd, demande_id, utilisateur.id, donnees
     )
 
 

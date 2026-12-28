@@ -1,7 +1,7 @@
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.modeles.commande import ArticleCommande, Commande
+from app.modeles.commande import ArticleCommande, Commande, StatutPaiement
 
 
 def obtenir_par_ticket(bdd: Session, code_ticket: str, verrouiller: bool = False) -> Commande | None:
@@ -14,7 +14,13 @@ def obtenir_par_ticket(bdd: Session, code_ticket: str, verrouiller: bool = False
 def lister_etudiant(
     bdd: Session, etudiant_id: int, limite: int, avant_id: int | None
 ) -> list[Commande]:
-    requete = select(Commande).where(Commande.etudiant_id == etudiant_id)
+    requete = select(Commande).where(
+        or_(
+            Commande.etudiant_id == etudiant_id,
+            (Commande.destinataire_id == etudiant_id)
+            & (Commande.statut_paiement == StatutPaiement.PAYE),
+        )
+    )
     if avant_id is not None:
         requete = requete.where(Commande.id < avant_id)
     return list(bdd.scalars(requete.order_by(Commande.id.desc()).limit(limite)))

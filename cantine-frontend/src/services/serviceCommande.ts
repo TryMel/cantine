@@ -5,6 +5,7 @@ const CLE_TICKETS = "cantine-tickets";
 
 export interface OptionsCommande {
   est_cadeau?: boolean;
+  alias_destinataire?: string;
   destinataire_nom?: string;
   destinataire_contact?: string;
   message_cadeau?: string;

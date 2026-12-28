@@ -27,6 +27,7 @@ export default function PanierEtudiant() {
   const [bonusDispo, definirBonusDispo] = useState(0);
   const [utiliserBonus, definirUtiliserBonus] = useState(false);
   const [estCadeau, definirEstCadeau] = useState(false);
+  const [aliasDestinataire, definirAliasDestinataire] = useState("");
   const [destNom, definirDestNom] = useState("");
   const [destContact, definirDestContact] = useState("");
   const [messageCadeau, definirMessageCadeau] = useState("");
@@ -45,15 +46,21 @@ export default function PanierEtudiant() {
   function optionsCommande() {
     return {
       est_cadeau: estCadeau,
-      destinataire_nom: estCadeau ? destNom.trim() : undefined,
-      destinataire_contact: estCadeau ? destContact.trim() || undefined : undefined,
+      alias_destinataire: estCadeau && aliasDestinataire.trim()
+        ? aliasDestinataire.trim().toUpperCase()
+        : undefined,
+      destinataire_nom: estCadeau && !aliasDestinataire.trim() ? destNom.trim() : undefined,
+      destinataire_contact: estCadeau && !aliasDestinataire.trim() ? destContact.trim() || undefined : undefined,
       message_cadeau: estCadeau ? messageCadeau.trim() || undefined : undefined,
       utiliser_bonus: utiliserBonus && remiseBonus > 0
     };
   }
 
   async function payer(mode: "djamo" | "sim") {
-    if (estCadeau && !destNom.trim()) { definirErreur("Indiquez le nom de la personne à qui vous offrez ce plat."); return; }
+    if (estCadeau && !aliasDestinataire.trim() && !destNom.trim()) {
+      definirErreur("Indiquez l’alias de réception ou le nom du destinataire.");
+      return;
+    }
     definirErreur(""); definirEnCours(mode);
     try {
       const lignes = articles.map(({ plat, quantite }) => ({ plat_id: plat.id, quantite }));
@@ -133,8 +140,14 @@ export default function PanierEtudiant() {
               </label>
               {estCadeau && (
                 <div className="mt-4 space-y-3 border-t border-bord pt-4">
-                  <label className="champ">Nom de l&apos;ami<input onChange={(e) => definirDestNom(e.target.value)} placeholder="Ex : Kouassi Paul" required value={destNom} /></label>
-                  <label className="champ">Matricule ou téléphone <span className="font-normal text-encre/45">(optionnel)</span><input onChange={(e) => definirDestContact(e.target.value)} placeholder="Ex : E018 ou 07..." value={destContact} /></label>
+                  <label className="champ">Alias de réception de tickets<input autoCapitalize="characters" maxLength={30} onChange={(e) => definirAliasDestinataire(e.target.value.toUpperCase())} placeholder="Ex. AWA2026" value={aliasDestinataire} /></label>
+                  <p className="text-xs text-encre/55">L’alias est à demander au destinataire dans son écran Tickets. Le ticket ne lui sera visible qu’après confirmation de votre paiement.</p>
+                  {!aliasDestinataire.trim() ? (
+                    <>
+                      <label className="champ">Nom du destinataire<input onChange={(e) => definirDestNom(e.target.value)} placeholder="Ex : Kouassi Paul" required value={destNom} /></label>
+                      <label className="champ">Matricule ou téléphone <span className="font-normal text-encre/45">(optionnel, cadeau sans rattachement de compte)</span><input onChange={(e) => definirDestContact(e.target.value)} placeholder="Ex : E018 ou 07..." value={destContact} /></label>
+                    </>
+                  ) : null}
                   <label className="champ">Petit mot <span className="font-normal text-encre/45">(optionnel)</span><input maxLength={160} onChange={(e) => definirMessageCadeau(e.target.value)} placeholder="Bon appétit !" value={messageCadeau} /></label>
                 </div>
               )}

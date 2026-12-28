@@ -14,8 +14,9 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
     text,
+    event,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, synonym
 
 from app.bdd.base import Base
 
@@ -45,11 +46,19 @@ class Commande(Base):
         UniqueConstraint("code_ticket", name="uq_commandes_code_ticket"),
         Index("ix_commandes_etudiant_creation", "etudiant_id", "cree_le"),
         Index("ix_commandes_statut_date", "statut", "date_service"),
+        Index("ix_commandes_universite_service", "id_universite", "date_service"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    universite_id: Mapped[int] = mapped_column(
+        "id_universite", ForeignKey("universites.id_universite"), nullable=False
+    )
+    id_universite = synonym("universite_id")
     code_ticket: Mapped[str | None] = mapped_column(String(12), nullable=True)
     etudiant_id: Mapped[int] = mapped_column(ForeignKey("utilisateurs.id"), nullable=False)
+    destinataire_id: Mapped[int | None] = mapped_column(
+        ForeignKey("utilisateurs.id"), index=True
+    )
     type_commande: Mapped[TypeCommande] = mapped_column(
         EnumSQL(TypeCommande, name="type_commande"), nullable=False
     )
@@ -80,6 +89,42 @@ class Commande(Base):
     modifie_le: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now(), nullable=False
     )
+@event.listens_for(Commande, "before_insert")
+def renseigner_universite_commmande(
+    mapper, connexion, commande: Commande
+) -> None:
+    if commande.universite_id is not None:
+        return
+    universite_id = connexion.execute(
+        text("SELECT id_universite FROM utilisateurs WHERE id = :utilisateur_id"),
+        {"utilisateur_id": commande.etudiant_id},
+    ).scalar()
+    if universite_id is None:
+        universite_id = connexion.execute(
+            text("SELECT id_universite FROM universites ORDER BY id_universite LIMIT 1")
+        ).scalar()
+        if universite_id is None:
+            connexion.execute(
+                text(
+                    "INSERT INTO universites "
+                    "(code_universite, nom_complet, sigle, type_etablissement, pays, ville, "
+                    "heure_limite_reservation_j1, commission_plateforme, statut) "
+                    "VALUES ('UNIV-DEFAUT', 'Université principale', 'UNIV', 'privee', "
+                    "'Côte d''Ivoire', 'Abidjan', '20:00:00', 0, 'active')"
+                )
+            )
+            universite_id = connexion.execute(
+                text(
+                    "SELECT id_universite FROM universites "
+                    "WHERE code_universite = 'UNIV-DEFAUT'"
+                )
+            ).scalar()
+        connexion.execute(
+            text("UPDATE utilisateurs SET id_universite = :universite_id WHERE id = :utilisateur_id"),
+            {"universite_id": universite_id, "utilisateur_id": commande.etudiant_id},
+        )
+    if universite_id is not None:
+        commande.universite_id = universite_id
 
 
 class ArticleCommande(Base):

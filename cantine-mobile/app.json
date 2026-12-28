@@ -3,6 +3,7 @@
     "name": "Cantine",
     "slug": "cantine-mobile",
     "version": "1.0.0",
+    "icon": "./assets/icon.png",
     "scheme": "cantine",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
@@ -21,7 +22,11 @@
       "bundleIdentifier": "com.cantine.mobile"
     },
     "android": {
-      "package": "com.cantine.mobile"
+      "package": "com.cantine.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#FFFFFF"
+      }
     },
     "plugins": [
       "expo-router",
@@ -31,6 +36,12 @@
           "photosPermission": "Autorisez Cantine à choisir une photo de plat.",
           "cameraPermission": "Autorisez Cantine à prendre une photo de plat.",
           "microphonePermission": false
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Autoriser Cantine à scanner les tickets de repas."
         }
       ],
       "expo-updates"

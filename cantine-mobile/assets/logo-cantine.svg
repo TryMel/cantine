@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="assiette" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fffdf5"/>
+      <stop offset="1" stop-color="#f2e7d0"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="#fff8ee"/>
+  <circle cx="256" cy="256" r="187" fill="#e7ded0" opacity=".45"/>
+  <circle cx="256" cy="250" r="169" fill="url(#assiette)"/>
+  <circle cx="256" cy="250" r="150" fill="none" stroke="#f59e0b" stroke-width="8"/>
+  <path d="M206 176c0-22 20-26 20-46m41 46c0-22 20-26 20-46" fill="none" stroke="#c84b20" stroke-linecap="round" stroke-width="11"/>
+  <path d="M160 257h192c0 64-39 110-96 110s-96-46-96-110Z" fill="#c84b20" stroke="#18181b" stroke-linejoin="round" stroke-width="11"/>
+  <path d="M170 256c15-28 47-42 86-42s71 14 86 42" fill="#f59e0b" stroke="#18181b" stroke-linecap="round" stroke-width="11"/>
+  <path d="M219 232c-12-22 1-41 24-48 5 24-2 42-24 48Zm49-14c3-24 23-38 46-33-4 23-20 37-46 33Z" fill="#f59e0b"/>
+  <circle cx="257" cy="231" r="8" fill="#c84b20"/>
+</svg>

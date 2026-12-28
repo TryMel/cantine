@@ -10,7 +10,7 @@ from app.schemas.authentification import (
     InscriptionRequete,
     JetonsReponse,
 )
-from app.schemas.utilisateur import UtilisateurPublic
+from app.schemas.utilisateur import ModificationProfil, UtilisateurPublic
 from app.services import service_auth, service_fichier
 
 routeur = APIRouter(prefix="/auth", tags=["Authentification"])
@@ -54,6 +54,15 @@ def actualisation(
 @routeur.get("/profil", response_model=UtilisateurPublic)
 def profil(utilisateur: UtilisateurPublic = Depends(obtenir_utilisateur_courant)) -> UtilisateurPublic:
     return utilisateur
+
+
+@routeur.patch("/profil", response_model=UtilisateurPublic)
+def modifier_profil(
+    donnees: ModificationProfil,
+    bdd: Session = Depends(obtenir_bdd),
+    utilisateur: UtilisateurPublic = Depends(obtenir_utilisateur_courant),
+) -> Utilisateur:
+    return service_auth.modifier_profil(bdd, utilisateur.id, donnees)
 
 
 @routeur.get("/parrainage")

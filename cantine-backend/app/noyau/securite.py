@@ -18,7 +18,7 @@ def verifier_mot_de_passe(mot_de_passe: str, empreinte: str) -> bool:
 
 
 def creer_token_jwt(
-    sujet: str, type_token: str, duree: timedelta
+    sujet: str, type_token: str, duree: timedelta, version_session: int | None = None
 ) -> str:
     maintenant = datetime.now(timezone.utc)
     donnees: dict[str, Any] = {
@@ -27,6 +27,8 @@ def creer_token_jwt(
         "iat": maintenant,
         "exp": maintenant + duree,
     }
+    if version_session is not None:
+        donnees["version_session"] = version_session
     return jwt.encode(
         donnees,
         configuration.secret_jwt.get_secret_value(),
@@ -45,17 +47,21 @@ def decoder_token_jwt(token: str) -> dict[str, Any]:
         raise ValueError("Jeton invalide ou expiré.") from erreur
 
 
-def creer_jetons(utilisateur_id: int) -> dict[str, str]:
+def creer_jetons(
+    utilisateur_id: int, version_session: int = 0
+) -> dict[str, str]:
     return {
         "jeton_acces": creer_token_jwt(
             str(utilisateur_id),
             "acces",
             timedelta(minutes=configuration.duree_token_acces_minutes),
+            version_session,
         ),
         "jeton_actualisation": creer_token_jwt(
             str(utilisateur_id),
             "actualisation",
             timedelta(days=configuration.duree_token_actualisation_jours),
+            version_session,
         ),
         "type_jeton": "bearer",
     }

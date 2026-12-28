@@ -1,25 +1,34 @@
 import { useEffect, useState } from "react";
 import * as ImagePicker from "expo-image-picker";
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Bouton } from "@/composants/Bouton";
-import { messageErreur } from "@/services/clientApi";
+import { EtatVide } from "@/composants/EtatVide";
+import { IconeCantine } from "@/composants/IconeCantine";
+import { RetourAccueilCantine } from "@/composants/RetourAccueilCantine";
+import { messageErreur, urlImageComplete } from "@/services/clientApi";
 import {
   creerPlat,
   listerCategories,
   listerMesPlats,
+  modifierPlat,
   televerserPhoto
 } from "@/services/servicePlat";
 import type { Categorie, Plat } from "@/types";
 import { dateService, formaterMonnaie } from "@/utilitaires/format";
-import { couleurs, stylesCommuns } from "@/utilitaires/theme";
+import { couleurs, stylesCommuns, utiliserStylesThematisees } from "@/utilitaires/theme";
 
 type JourPlat = "AUJOURD_HUI" | "DEMAIN";
+type VuePlats = "publication" | "publies";
 
 export default function PlatsCantine() {
+  const styles = utiliserStylesThematisees(stylesBase);
+  const [vue, definirVue] = useState<VuePlats>("publication");
   const [plats, definirPlats] = useState<Plat[]>([]);
   const [categories, definirCategories] = useState<Categorie[]>([]);
   const [categorieId, definirCategorieId] = useState<number | null>(null);
+  const [categorieOuverte, definirCategorieOuverte] = useState(false);
   const [nom, definirNom] = useState("");
   const [description, definirDescription] = useState("");
   const [prix, definirPrix] = useState("");
@@ -28,7 +37,9 @@ export default function PlatsCantine() {
   const [photo, definirPhoto] = useState<string | null>(null);
   const [chargement, definirChargement] = useState(true);
   const [soumissionEnCours, definirSoumissionEnCours] = useState(false);
+  const [produitEnPublication, definirProduitEnPublication] = useState<number | null>(null);
   const [erreur, definirErreur] = useState("");
+  const [platEnEdition, definirPlatEnEdition] = useState<Plat | null>(null);
 
   async function charger(): Promise<void> {
     definirChargement(true);
@@ -54,23 +65,53 @@ export default function PlatsCantine() {
     void charger();
   }, []);
 
-  async function choisirPhoto(): Promise<void> {
+  async function choisirImage(source: "camera" | "galerie"): Promise<void> {
     try {
-      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      const permission = source === "camera"
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert("Accès à la caméra", "Autorisez l'accès à la caméra pour photographier un plat.");
+        Alert.alert(
+          source === "camera" ? "Accès à la caméra" : "Accès aux photos",
+          source === "camera"
+            ? "Autorisez l'accès à la caméra pour photographier un produit."
+            : "Autorisez l'accès aux photos pour choisir une image."
+        );
         return;
       }
-      const resultat = await ImagePicker.launchCameraAsync({
-        mediaTypes: ["images"],
-        quality: 0.75
-      });
+      const resultat = source === "camera"
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.75 })
+        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.75 });
       if (!resultat.canceled && resultat.assets[0]) {
         definirPhoto(resultat.assets[0].uri);
       }
     } catch (cause) {
       Alert.alert("Photo", messageErreur(cause));
     }
+  }
+
+  function commencerModification(plat: Plat): void {
+    definirPlatEnEdition(plat);
+    definirCategorieId(plat.categorie_id);
+    definirNom(plat.nom);
+    definirDescription(plat.description ?? "");
+    definirPrix(String(plat.prix));
+    definirQuantite(String(plat.quantite_totale ?? plat.quantite_restante));
+    definirJour(plat.date_service === dateService(1) ? "DEMAIN" : "AUJOURD_HUI");
+    definirPhoto(null);
+    definirErreur("");
+    definirVue("publication");
+  }
+
+  function annulerModification(): void {
+    definirPlatEnEdition(null);
+    definirNom("");
+    definirDescription("");
+    definirPrix("");
+    definirQuantite("");
+    definirPhoto(null);
+    definirErreur("");
+    definirVue("publies");
   }
 
   async function enregistrerPlat(): Promise<void> {
@@ -85,8 +126,10 @@ export default function PlatsCantine() {
     definirErreur("");
     definirSoumissionEnCours(true);
     try {
-      const urlImage = photo ? await televerserPhoto(photo) : null;
-      await creerPlat({
+      const urlImage = photo
+        ? await televerserPhoto(photo)
+        : platEnEdition?.url_image ?? null;
+      const donnees = {
         categorie_id: categorieId,
         nom: nom.trim(),
         description: description.trim() || null,
@@ -95,14 +138,26 @@ export default function PlatsCantine() {
         quantite_totale: stock,
         max_par_personne: 1,
         url_image: urlImage
-      });
+      };
+      const edition = platEnEdition;
+      if (edition) {
+        await modifierPlat(edition.id, donnees);
+      } else {
+        await creerPlat(donnees);
+      }
       definirNom("");
       definirDescription("");
       definirPrix("");
       definirQuantite("");
       definirPhoto(null);
+      definirPlatEnEdition(null);
       await charger();
-      Alert.alert("Plat créé", "Le plat est maintenant disponible dans votre menu.");
+      if (edition) {
+        definirVue("publies");
+        Alert.alert("Produit modifié", "Les modifications ont été enregistrées.");
+      } else {
+        Alert.alert("Produit publié", "Le produit est maintenant visible dans votre menu.");
+      }
     } catch (cause) {
       definirErreur(messageErreur(cause));
     } finally {
@@ -110,126 +165,330 @@ export default function PlatsCantine() {
     }
   }
 
+  async function basculerPublication(plat: Plat): Promise<void> {
+    const publier = !plat.est_disponible;
+    definirErreur("");
+    definirProduitEnPublication(plat.id);
+    try {
+      const resultat = await modifierPlat(plat.id, { est_disponible: publier });
+      definirPlats((actuels) =>
+        actuels.map((produit) => (produit.id === resultat.id ? resultat : produit))
+      );
+    } catch (cause) {
+      const message = messageErreur(cause);
+      definirErreur(message);
+      Alert.alert("Publication du produit", message);
+    } finally {
+      definirProduitEnPublication(null);
+    }
+  }
+
+  function demanderChangementPublication(plat: Plat): void {
+    if (!plat.est_disponible) {
+      void basculerPublication(plat);
+      return;
+    }
+    Alert.alert(
+      "Dépublier ce produit ?",
+      "Il ne sera plus visible dans le menu des étudiants.",
+      [
+        { text: "Annuler", style: "cancel" },
+        { text: "Dépublier", style: "destructive", onPress: () => void basculerPublication(plat) }
+      ]
+    );
+  }
+
   return (
-    <ScrollView contentContainerStyle={stylesCommuns.contenu} keyboardShouldPersistTaps="handled">
-      <Text style={stylesCommuns.titre}>Mes plats</Text>
-      <Text style={stylesCommuns.sousTitre}>Ajoutez un plat et consultez les plats déjà publiés.</Text>
-
-      <View style={stylesCommuns.carte}>
-        <Text style={styles.titreSection}>Nouveau plat</Text>
-        <TextInput
-          accessibilityLabel="Nom du plat"
-          onChangeText={definirNom}
-          placeholder="Nom du plat"
-          style={stylesCommuns.champ}
-          value={nom}
-        />
-        <TextInput
-          accessibilityLabel="Description du plat"
-          onChangeText={definirDescription}
-          placeholder="Description (facultative)"
-          style={[stylesCommuns.champ, styles.description]}
-          value={description}
-          multiline
-        />
-
-        <Text style={styles.libelle}>Catégorie</Text>
-        {categories.length ? (
-          <View style={styles.categories}>
-            {categories.map((categorie) => (
+    <SafeAreaView edges={["top"]} style={stylesCommuns.ecran}>
+        <ScrollView
+          contentContainerStyle={[stylesCommuns.contenu, styles.contenu]}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.entete}>
+            <RetourAccueilCantine />
+            <Text style={styles.titreEcran}>Mes produits</Text>
+            <View style={styles.onglets}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityState={{ selected: categorieId === categorie.id }}
-                key={categorie.id}
-                onPress={() => definirCategorieId(categorie.id)}
-                style={[styles.categorie, categorieId === categorie.id && styles.categorieActive]}
+                accessibilityState={{ selected: vue === "publication" }}
+                onPress={() => definirVue("publication")}
+                style={[styles.onglet, vue === "publication" && styles.ongletActif]}
               >
-                <Text style={[styles.texteCategorie, categorieId === categorie.id && styles.texteCategorieActif]}>
-                  {categorie.nom}
+                <Text style={[styles.texteOnglet, vue === "publication" && styles.texteOngletActif]}>
+                  Ajouter un produit
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: vue === "publies" }}
+                onPress={() => definirVue("publies")}
+                style={[styles.onglet, vue === "publies" && styles.ongletActif]}
+              >
+                <Text style={[styles.texteOnglet, vue === "publies" && styles.texteOngletActif]}>
+                  Mes produits
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+          {erreur ? <Text accessibilityRole="alert" style={stylesCommuns.erreur}>{erreur}</Text> : null}
+
+      {vue === "publication" ? (
+        <View style={stylesCommuns.carte}>
+          <Text style={styles.titreSection}>
+            {platEnEdition ? "Modifier le produit" : "Nouveau produit"}
+          </Text>
+          <TextInput
+            accessibilityLabel="Nom du produit"
+            onChangeText={definirNom}
+            placeholder="Ex. Jus de gingembre"
+            style={stylesCommuns.champ}
+            value={nom}
+          />
+          <TextInput
+            accessibilityLabel="Description du produit"
+            onChangeText={definirDescription}
+            placeholder="Description (facultative)"
+            style={[stylesCommuns.champ, styles.description]}
+            value={description}
+            multiline
+          />
+
+          <Text style={styles.libelle}>Catégorie</Text>
+          {categories.length ? (
+            <>
+              <Pressable
+                accessibilityLabel="Choisir une catégorie"
+                accessibilityRole="button"
+                accessibilityState={{ expanded: categorieOuverte }}
+                onPress={() => definirCategorieOuverte((ouverte) => !ouverte)}
+                style={styles.selecteurCategorie}
+              >
+                <Text style={categorieId ? styles.texteCategorieChoisie : styles.texteCategoriePlaceholder}>
+                  {categories.find((categorie) => categorie.id === categorieId)?.nom ?? "Sélectionner une catégorie"}
+                </Text>
+                <Text style={styles.chevronCategorie}>{categorieOuverte ? "⌃" : "⌄"}</Text>
+              </Pressable>
+              {categorieOuverte ? (
+                <View style={styles.menuCategories}>
+                  {categories.map((categorie, index) => {
+                    const selectionnee = categorieId === categorie.id;
+                    return (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: selectionnee }}
+                        key={categorie.id}
+                        onPress={() => {
+                          definirCategorieId(categorie.id);
+                          definirCategorieOuverte(false);
+                        }}
+                        style={[
+                          styles.optionCategorie,
+                          index < categories.length - 1 && styles.separateurCategorie,
+                          selectionnee && styles.optionCategorieSelectionnee
+                        ]}
+                      >
+                        <Text style={[styles.texteOptionCategorie, selectionnee && styles.texteOptionCategorieSelectionnee]}>
+                          {categorie.nom}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
+            </>
+          ) : !erreur ? (
+            <EtatVide
+              compact
+              description="Les catégories seront disponibles dès leur création."
+              icone="plat"
+              titre="Aucune catégorie"
+            />
+          ) : null}
+
+          <View style={styles.ligne}>
+            <TextInput
+              accessibilityLabel="Prix en francs CFA"
+              keyboardType="decimal-pad"
+              onChangeText={definirPrix}
+              placeholder="Prix (FCFA)"
+              style={[stylesCommuns.champ, styles.champDemi]}
+              value={prix}
+            />
+            <TextInput
+              accessibilityLabel="Quantité disponible"
+              keyboardType="number-pad"
+              onChangeText={definirQuantite}
+              placeholder="Quantité"
+              style={[stylesCommuns.champ, styles.champDemi]}
+              value={quantite}
+            />
+          </View>
+
+          <View style={styles.jours}>
+            {(["AUJOURD_HUI", "DEMAIN"] as const).map((valeur) => (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: jour === valeur }}
+                key={valeur}
+                onPress={() => definirJour(valeur)}
+                style={[styles.jour, jour === valeur && styles.jourActif]}
+              >
+                <Text style={[styles.texteJour, jour === valeur && styles.texteJourActif]}>
+                  {valeur === "AUJOURD_HUI" ? "Aujourd'hui" : "Demain"}
                 </Text>
               </Pressable>
             ))}
           </View>
-        ) : (
-          <Text style={stylesCommuns.sousTitre}>Aucune catégorie disponible.</Text>
-        )}
 
-        <View style={styles.ligne}>
-          <TextInput
-            accessibilityLabel="Prix en francs CFA"
-            keyboardType="decimal-pad"
-            onChangeText={definirPrix}
-            placeholder="Prix (FCFA)"
-            style={[stylesCommuns.champ, styles.champDemi]}
-            value={prix}
-          />
-          <TextInput
-            accessibilityLabel="Quantité disponible"
-            keyboardType="number-pad"
-            onChangeText={definirQuantite}
-            placeholder="Quantité"
-            style={[stylesCommuns.champ, styles.champDemi]}
-            value={quantite}
-          />
-        </View>
-
-        <View style={styles.jours}>
-          {(["AUJOURD_HUI", "DEMAIN"] as const).map((valeur) => (
+          {photo || platEnEdition?.url_image ? (
+            <Image
+              accessibilityLabel="Aperçu du produit"
+              source={{ uri: photo ?? urlImageComplete(platEnEdition?.url_image) ?? undefined }}
+              style={styles.apercu}
+            />
+          ) : null}
+          <View style={styles.actionsPhoto}>
             <Pressable
               accessibilityRole="button"
-              accessibilityState={{ selected: jour === valeur }}
-              key={valeur}
-              onPress={() => definirJour(valeur)}
-              style={[styles.jour, jour === valeur && styles.jourActif]}
+              onPress={() => void choisirImage("camera")}
+              style={styles.actionPhoto}
             >
-              <Text style={[styles.texteJour, jour === valeur && styles.texteCategorieActif]}>
-                {valeur === "AUJOURD_HUI" ? "Aujourd'hui" : "Demain"}
-              </Text>
+              <IconeCantine nom="appareilPhoto" taille={21} />
+              <Text style={styles.texteActionPhoto}>Prendre une photo</Text>
             </Pressable>
-          ))}
-        </View>
-
-        {photo ? <Image accessibilityLabel="Aperçu du plat" source={{ uri: photo }} style={styles.apercu} /> : null}
-        <Bouton onPress={() => void choisirPhoto()} titre={photo ? "Changer la photo" : "Photographier le plat"} variante="secondaire" />
-        {erreur ? <Text accessibilityRole="alert" style={stylesCommuns.erreur}>{erreur}</Text> : null}
-        <Bouton
-          chargement={soumissionEnCours}
-          desactive={!categories.length}
-          onPress={() => void enregistrerPlat()}
-          titre="Créer le plat"
-        />
-      </View>
-
-      <Text style={styles.titreSection}>Plats publiés</Text>
-      {chargement ? (
-        <ActivityIndicator color={couleurs.feuille} size="large" />
-      ) : plats.length ? (
-        plats.map((plat) => (
-          <View key={plat.id} style={stylesCommuns.carte}>
-            <View style={styles.ligne}>
-              <Text style={styles.nomPlat}>{plat.nom}</Text>
-              <Text style={styles.prixPlat}>{formaterMonnaie(plat.prix_final ?? plat.prix)}</Text>
-            </View>
-            <Text style={stylesCommuns.texte}>
-              {plat.date_service} · {plat.quantite_disponible ?? plat.quantite_restante} part(s) disponible(s)
-            </Text>
-            {plat.description ? <Text style={stylesCommuns.sousTitre}>{plat.description}</Text> : null}
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void choisirImage("galerie")}
+              style={styles.actionPhoto}
+            >
+              <IconeCantine nom="photo" taille={21} />
+              <Text style={styles.texteActionPhoto}>Choisir une photo</Text>
+            </Pressable>
           </View>
-        ))
-      ) : (
-        <View style={stylesCommuns.carte}>
-          <Text style={stylesCommuns.texte}>Aucun plat publié.</Text>
+          <Bouton
+            chargement={soumissionEnCours}
+            desactive={!categories.length}
+            onPress={() => void enregistrerPlat()}
+            titre={platEnEdition ? "Enregistrer les modifications" : "Créer et publier"}
+          />
+          {platEnEdition ? (
+            <Bouton onPress={annulerModification} titre="Annuler" variante="secondaire" />
+          ) : null}
         </View>
-      )}
-    </ScrollView>
+      ) : null}
+
+      {vue === "publies" ? (
+        <>
+          <Text style={styles.titreSection}>Mes produits</Text>
+          {chargement ? (
+            <ActivityIndicator color={couleurs.feuille} size="large" />
+          ) : plats.length ? (
+            plats.map((plat) => (
+              <View key={plat.id} style={stylesCommuns.carte}>
+                <View style={styles.ligne}>
+                  <Text style={styles.nomPlat}>{plat.nom}</Text>
+                  <Text style={styles.prixPlat}>{formaterMonnaie(plat.prix_final ?? plat.prix)}</Text>
+                </View>
+                <Text style={[styles.etatPublication, plat.est_disponible ? styles.publie : styles.depublie]}>
+                  {plat.est_disponible ? "Publié" : "Dépublié"}
+                </Text>
+                <Text style={stylesCommuns.texte}>
+                  {plat.date_service} · {plat.quantite_disponible ?? plat.quantite_restante} disponible(s)
+                </Text>
+                {plat.description ? <Text style={stylesCommuns.sousTitre}>{plat.description}</Text> : null}
+                <Bouton
+                  chargement={produitEnPublication === plat.id}
+                  desactive={produitEnPublication !== null || (!plat.est_disponible && (
+                    (plat.quantite_disponible ?? plat.quantite_restante) <= 0 ||
+                    ![dateService(0), dateService(1)].includes(plat.date_service)
+                  ))}
+                  onPress={() => demanderChangementPublication(plat)}
+                  titre={plat.est_disponible ? "Dépublier" : "Publier"}
+                  variante={plat.est_disponible ? "danger" : "secondaire"}
+                />
+                <Bouton
+                  onPress={() => commencerModification(plat)}
+                  titre="Modifier"
+                  variante="secondaire"
+                />
+              </View>
+            ))
+          ) : !erreur ? (
+            <EtatVide
+              actionTitre="Créer un produit"
+              description="Publiez votre premier repas pour le rendre visible aux étudiants."
+              icone="plat"
+              onAction={() => definirVue("publication")}
+              titre="Aucun produit publié"
+            />
+          ) : null}
+        </>
+      ) : null}
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+const stylesBase = StyleSheet.create({
+  contenu: {
+    gap: 12,
+    paddingTop: 18
+  },
+  entete: {
+    gap: 8
+  },
+  titreEcran: {
+    color: couleurs.encre,
+    fontSize: 24,
+    fontWeight: "800",
+    letterSpacing: -0.4
+  },
+  onglets: {
+    flexDirection: "row",
+    gap: 8
+  },
+  onglet: {
+    alignItems: "center",
+    backgroundColor: couleurs.surfaceDouce,
+    borderRadius: 12,
+    flex: 1,
+    justifyContent: "center",
+    minHeight: 42,
+    paddingHorizontal: 8
+  },
+  ongletActif: {
+    backgroundColor: couleurs.feuille
+  },
+  texteOnglet: {
+    color: couleurs.encre,
+    fontSize: 13,
+    fontWeight: "700",
+    textAlign: "center"
+  },
+  texteOngletActif: {
+    color: couleurs.surface
+  },
   titreSection: {
     color: couleurs.encre,
     fontSize: 18,
     fontWeight: "800"
+  },
+  etatPublication: {
+    alignSelf: "flex-start",
+    borderRadius: 12,
+    fontSize: 12,
+    fontWeight: "700",
+    overflow: "hidden",
+    paddingHorizontal: 10,
+    paddingVertical: 5
+  },
+  publie: {
+    backgroundColor: couleurs.succesFond,
+    color: couleurs.succes
+  },
+  depublie: {
+    backgroundColor: couleurs.surfaceDouce,
+    color: couleurs.doux
   },
   libelle: {
     color: couleurs.doux,
@@ -240,30 +499,57 @@ const styles = StyleSheet.create({
     minHeight: 80,
     textAlignVertical: "top"
   },
-  categories: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8
-  },
-  categorie: {
-    backgroundColor: couleurs.fond,
+  selecteurCategorie: {
+    alignItems: "center",
+    backgroundColor: couleurs.surface,
     borderColor: couleurs.bord,
-    borderRadius: 18,
+    borderRadius: 12,
     borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 8
+    flexDirection: "row",
+    justifyContent: "space-between",
+    minHeight: 50,
+    paddingHorizontal: 14
   },
-  categorieActive: {
-    backgroundColor: couleurs.feuille,
-    borderColor: couleurs.feuille
-  },
-  texteCategorie: {
+  texteCategorieChoisie: {
     color: couleurs.encre,
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: "700"
   },
-  texteCategorieActif: {
-    color: couleurs.surface
+  texteCategoriePlaceholder: {
+    color: couleurs.doux,
+    fontSize: 14,
+    fontWeight: "600"
+  },
+  chevronCategorie: {
+    color: couleurs.doux,
+    fontSize: 20,
+    fontWeight: "700"
+  },
+  menuCategories: {
+    backgroundColor: couleurs.surface,
+    borderColor: couleurs.bord,
+    borderRadius: 12,
+    borderWidth: 1,
+    overflow: "hidden"
+  },
+  optionCategorie: {
+    paddingHorizontal: 14,
+    paddingVertical: 12
+  },
+  separateurCategorie: {
+    borderBottomColor: couleurs.bord,
+    borderBottomWidth: StyleSheet.hairlineWidth
+  },
+  optionCategorieSelectionnee: {
+    backgroundColor: couleurs.surfaceDouce
+  },
+  texteOptionCategorie: {
+    color: couleurs.encre,
+    fontSize: 14,
+    fontWeight: "700"
+  },
+  texteOptionCategorieSelectionnee: {
+    color: couleurs.feuille
   },
   ligne: {
     alignItems: "center",
@@ -295,10 +581,37 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "700"
   },
+  texteJourActif: {
+    color: couleurs.surface
+  },
   apercu: {
     borderRadius: 12,
     height: 180,
     width: "100%"
+  },
+  actionsPhoto: {
+    flexDirection: "row",
+    gap: 8
+  },
+  actionPhoto: {
+    alignItems: "center",
+    backgroundColor: couleurs.surface,
+    borderColor: couleurs.bord,
+    borderRadius: 12,
+    borderWidth: 1,
+    flex: 1,
+    flexDirection: "row",
+    gap: 7,
+    justifyContent: "center",
+    minHeight: 50,
+    paddingHorizontal: 8
+  },
+  texteActionPhoto: {
+    color: couleurs.encre,
+    flexShrink: 1,
+    fontSize: 12,
+    fontWeight: "700",
+    textAlign: "center"
   },
   nomPlat: {
     color: couleurs.encre,

@@ -95,6 +95,12 @@ export function CartePlat({
         {plat.description && (
           <p className="line-clamp-2 text-xs leading-relaxed text-encre/65">{plat.description}</p>
         )}
+        {plat.heure_debut_service && plat.heure_fin_service && (
+          <p className="flex items-center gap-1.5 text-xs font-semibold text-encre/60">
+            <IconeCantine nom="horloge" taille={14} />
+            Service {plat.heure_debut_service.slice(0, 5)}–{plat.heure_fin_service.slice(0, 5)}
+          </p>
+        )}
 
         <div className="mt-auto flex items-center justify-between pt-1 text-xs font-medium text-encre/60">
           <span>{epuise ? "Épuisé" : `${dispo} part(s) dispo`}</span>

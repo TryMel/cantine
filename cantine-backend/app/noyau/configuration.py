@@ -63,7 +63,7 @@ class Configuration(BaseSettings):
 
     @property
     def origines_cors(self) -> list[str]:
-        candidates = [self.url_frontend, self.frontend_public_url]
+        candidates = [self.url_frontend, self.frontend_public_url, "http://localhost:8081", "http://localhost:19006", "http://192.168.1.65:8081", "http://192.168.1.65:3000"]
         if self.origines_cors_extra:
             candidates.extend(self.origines_cors_extra.split(","))
         nettoyees: list[str] = []
@@ -105,3 +105,4 @@ def obtenir_configuration() -> Configuration:
 
 
 configuration = obtenir_configuration()
+

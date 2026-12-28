@@ -1,5 +1,7 @@
 ﻿from sqlalchemy import select
 from sqlalchemy.orm import Session
+from datetime import datetime
+import secrets
 
 from app.modeles.utilisateur import RoleUtilisateur, Utilisateur
 
@@ -42,10 +44,20 @@ def creer(
     photo_url: str | None = None,
     code_cantine: str | None = None,
     etablissement_id: int | None = None,
+    universite_id: int | None = None,
+    campus_id: int | None = None,
     code_parrainage: str | None = None,
     parraine_par_id: int | None = None,
 ) -> Utilisateur:
+    if role == RoleUtilisateur.ETUDIANT:
+        prefixe = "ETU"
+    elif role == RoleUtilisateur.DAME_CANTINE:
+        prefixe = "CANT"
+    else:
+        prefixe = "ADM"
+    identifiant_unique = f"{prefixe}-{datetime.now().year}-{secrets.token_hex(4).upper()}"
     utilisateur = Utilisateur(
+        identifiant_unique=identifiant_unique,
         nom_complet=nom_complet,
         email=email,
         mot_de_passe_hash=mot_de_passe_hash,
@@ -55,6 +67,8 @@ def creer(
         photo_url=photo_url,
         code_cantine=code_cantine,
         etablissement_id=etablissement_id,
+        universite_id=universite_id,
+        campus_id=campus_id,
         code_parrainage=code_parrainage,
         parraine_par_id=parraine_par_id,
     )

@@ -1,12 +1,14 @@
 ﻿import type { GetServerSideProps } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { DonneesStructurees } from "@/components/DonneesStructurees/DonneesStructurees";
 import { Seo } from "@/components/Seo/Seo";
 import { IconeCantine } from "@/composants/IconeCantine";
+import { clientApi, messageErreur } from "@/services/clientApi";
 import { formaterMonnaie } from "@/utilitaires/aides/formatMonnaie";
+import type { EtablissementPublic } from "@/types";
 
 interface PlatPublic {
   id: number;
@@ -23,25 +25,64 @@ interface PlatPublic {
   est_disponible: boolean;
 }
 
-interface Proprietes { plats: PlatPublic[]; erreur: string | null; }
+interface Proprietes {
+  plats: PlatPublic[];
+  universites: EtablissementPublic[];
+  universiteInitiale: number | null;
+  erreur: string | null;
+}
 
 const adresseApi = process.env.API_URL_INTERNE ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const adresseSite = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
 
-export const getServerSideProps: GetServerSideProps<Proprietes> = async ({ res }) => {
+export const getServerSideProps: GetServerSideProps<Proprietes> = async ({ res, query }) => {
   res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
+  const valeurUniversite = typeof query.id_universite === "string" ? Number(query.id_universite) : NaN;
+  const universiteInitiale = Number.isInteger(valeurUniversite) && valeurUniversite > 0 ? valeurUniversite : null;
   try {
-    const reponse = await fetch(`${adresseApi}/api/v1/public/menu`);
-    if (!reponse.ok) return { props: { plats: [], erreur: "Le menu est momentanément indisponible." } };
-    return { props: { plats: (await reponse.json()) as PlatPublic[], erreur: null } };
+    const [reponseMenu, reponseUniversites] = await Promise.all([
+      fetch(`${adresseApi}/api/v1/public/menu${universiteInitiale ? `?id_universite=${universiteInitiale}` : ""}`),
+      fetch(`${adresseApi}/api/v1/public/universites`)
+    ]);
+    const plats = reponseMenu.ok ? (await reponseMenu.json()) as PlatPublic[] : [];
+    const universites = reponseUniversites.ok ? (await reponseUniversites.json()) as EtablissementPublic[] : [];
+    return {
+      props: {
+        plats,
+        universites,
+        universiteInitiale,
+        erreur: reponseMenu.ok ? null : "Le menu est momentanément indisponible."
+      }
+    };
   } catch {
-    return { props: { plats: [], erreur: "Le menu est momentanément indisponible." } };
+    return { props: { plats: [], universites: [], universiteInitiale, erreur: "Le menu est momentanément indisponible." } };
   }
 };
 
-export default function MenuPublic({ plats, erreur }: Proprietes) {
+export default function MenuPublic({ plats: platsInitiaux, universites, universiteInitiale, erreur: erreurInitiale }: Proprietes) {
+  const [plats, definirPlats] = useState(platsInitiaux);
+  const [universiteActive, definirUniversiteActive] = useState(universiteInitiale ? String(universiteInitiale) : "");
+  const [erreurMenu, definirErreurMenu] = useState(erreurInitiale);
+  const [menuEnCours, definirMenuEnCours] = useState(false);
   const [recherche, definirRecherche] = useState("");
   const [categorieActive, definirCategorieActive] = useState("TOUTES");
+
+  useEffect(() => {
+    void (async () => {
+      definirMenuEnCours(true);
+      definirErreurMenu("");
+      try {
+        const { data } = await clientApi.get<PlatPublic[]>("/api/v1/public/menu", {
+          params: universiteActive ? { id_universite: Number(universiteActive) } : {}
+        });
+        definirPlats(data);
+      } catch (cause) {
+        definirErreurMenu(messageErreur(cause));
+      } finally {
+        definirMenuEnCours(false);
+      }
+    })();
+  }, [universiteActive]);
 
   const categories = useMemo(
     () => Array.from(new Set(plats.map((p) => p.nom_categorie).filter((n): n is string => Boolean(n)))),
@@ -85,6 +126,13 @@ export default function MenuPublic({ plats, erreur }: Proprietes) {
         <h1 className="titre-page flex items-center gap-2.5"><IconeCantine nom="plat" taille={32} /> Menu du jour & demain</h1>
         <p className="mt-2 text-sm text-encre/65">Consultez les plats disponibles sans compte. Connectez-vous pour commander.</p>
         <div className="mt-6 flex flex-wrap items-center gap-2.5">
+          <label className="champ min-w-[220px] flex-1">
+            Université
+            <select onChange={(e) => { definirUniversiteActive(e.target.value); definirCategorieActive("TOUTES"); }} value={universiteActive}>
+              <option value="">Toutes les universités</option>
+              {universites.map((universite) => <option key={universite.id_universite} value={universite.id_universite}>{universite.sigle} — {universite.nom_complet}</option>)}
+            </select>
+          </label>
           <label className="relative min-w-[200px] flex-1">
             <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"><IconeCantine nom="recherche" taille={16} /></span>
             <input aria-label="Rechercher un plat" className="w-full rounded-xl border border-bord bg-white py-2.5 pl-10 pr-4 text-sm outline-none focus:border-safran" onChange={(e) => definirRecherche(e.target.value)} placeholder="Rechercher un plat…" type="search" value={recherche} />
@@ -98,8 +146,10 @@ export default function MenuPublic({ plats, erreur }: Proprietes) {
             </div>
           )}
         </div>
-        {erreur ? (
-          <p className="message-erreur mt-6">{erreur}</p>
+        {erreurMenu ? (
+          <p className="message-erreur mt-6">{erreurMenu}</p>
+        ) : menuEnCours ? (
+          <p className="carte mt-6 p-6 text-center text-sm text-encre/60" role="status">Chargement du menu…</p>
         ) : platsFiltres.length === 0 ? (
           <div className="carte mt-6 flex flex-col items-center gap-2 p-10 text-center text-sm text-encre/60">
             <IconeCantine nom="assiette" taille={44} /> Aucun plat disponible pour le moment.

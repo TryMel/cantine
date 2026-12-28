@@ -15,18 +15,20 @@ from app.modeles.commande import (
     TypeCommande,
 )
 from app.modeles.plat import Plat
+from app.modeles.universite import StatutUniversite, Universite
 from app.modeles.portefeuille import (
     PortefeuilleCantine,
     TransactionPortefeuille,
     TypeTransaction,
 )
-from app.modeles.utilisateur import Utilisateur
+from app.modeles.utilisateur import ProfilEtudiant, RoleUtilisateur, Utilisateur
 from app.noyau.configuration import configuration
 from app.services.service_paiement import (
     initier_paiement_djamo,
     liberer_reservations_expirees,
     simuler_paiement,
 )
+from app.services import service_notification
 from app.utilitaires.generateur_code import generer_code_ticket
 from app.utilitaires.gestion_dates import verifier_date_commande
 
@@ -35,14 +37,75 @@ def _maintenant_utc() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def _universite_etudiant_active(bdd: Session, etudiant_id: int) -> int:
+    etudiant = bdd.get(Utilisateur, etudiant_id)
+    if etudiant is None or etudiant.role != RoleUtilisateur.ETUDIANT:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Un compte étudiant associé à une université est requis.",
+        )
+    if etudiant.universite_id is None:
+        universite = bdd.scalar(
+            select(Universite)
+            .where(Universite.statut == StatutUniversite.ACTIVE)
+            .order_by(Universite.id_universite)
+            .limit(1)
+        )
+        if universite is None:
+            universite = Universite(
+                code_universite="UNIV-DEFAUT",
+                nom_complet="Université principale",
+                sigle="UNIV",
+                ville="Abidjan",
+                statut=StatutUniversite.ACTIVE,
+            )
+            bdd.add(universite)
+            bdd.flush()
+        etudiant.universite_id = universite.id_universite
+        bdd.flush()
+    universite = bdd.get(Universite, etudiant.universite_id)
+    if universite is None or universite.statut != StatutUniversite.ACTIVE:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Les commandes sont désactivées pour cette université.",
+        )
+    return universite.id_universite
+
+
 def _preparer_cadeau(
+    bdd: Session,
+    etudiant_id: int,
     est_cadeau: bool,
+    alias_destinataire: str | None,
     destinataire_nom: str | None,
     destinataire_contact: str | None,
     message_cadeau: str | None,
-) -> tuple[bool, str | None, str | None, str | None]:
+) -> tuple[bool, str | None, str | None, str | None, int | None]:
+    alias = (alias_destinataire or "").strip().upper()
+    if alias:
+        destinataire = bdd.scalar(
+            select(Utilisateur)
+            .join(ProfilEtudiant, ProfilEtudiant.utilisateur_id == Utilisateur.id)
+            .where(
+                ProfilEtudiant.alias_recuperation == alias,
+                Utilisateur.role == RoleUtilisateur.ETUDIANT,
+                Utilisateur.est_actif.is_(True),
+            )
+        )
+        if destinataire is None or destinataire.id == etudiant_id:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND,
+                "Alias de récupération introuvable ou indisponible.",
+            )
+        return (
+            True,
+            destinataire.nom_complet,
+            alias,
+            (message_cadeau or "").strip() or None,
+            destinataire.id,
+        )
     if not est_cadeau:
-        return False, None, None, None
+        return False, None, None, None, None
     nom = (destinataire_nom or "").strip()
     if not nom:
         raise HTTPException(
@@ -54,6 +117,7 @@ def _preparer_cadeau(
         nom,
         (destinataire_contact or "").strip() or None,
         (message_cadeau or "").strip() or None,
+        None,
     )
 
 
@@ -64,6 +128,7 @@ def creer_commande_payee(
     articles: list[tuple[int, int]],
     operateur: str,
     est_cadeau: bool = False,
+    alias_destinataire: str | None = None,
     destinataire_nom: str | None = None,
     destinataire_contact: str | None = None,
     message_cadeau: str | None = None,
@@ -74,14 +139,21 @@ def creer_commande_payee(
             status.HTTP_403_FORBIDDEN,
             "Le paiement simulé est désactivé en production. Utilisez Djamo.",
         )
-    cadeau, dest_nom, dest_contact, msg_cadeau = _preparer_cadeau(
-        est_cadeau, destinataire_nom, destinataire_contact, message_cadeau
+    cadeau, dest_nom, dest_contact, msg_cadeau, dest_id = _preparer_cadeau(
+        bdd,
+        etudiant_id,
+        est_cadeau,
+        alias_destinataire,
+        destinataire_nom,
+        destinataire_contact,
+        message_cadeau,
     )
     quantites: dict[int, int] = defaultdict(int)
     for plat_id, quantite in articles:
         quantites[plat_id] += quantite
 
     try:
+        universite_id = _universite_etudiant_active(bdd, etudiant_id)
         liberer_reservations_expirees(bdd, configuration.delai_expiration_reservation_minutes)
         plats = list(
             bdd.scalars(
@@ -93,8 +165,13 @@ def creer_commande_payee(
         )
         if len(plats) != len(quantites):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Un ou plusieurs plats n'existent pas.")
+        if any(plat.universite_id != universite_id for plat in plats):
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "Tous les plats doivent appartenir à l'université de l'étudiant.",
+            )
         date_service = plats[0].date_service
-        verifier_date_commande(bdd, type_commande.value, date_service)
+        verifier_date_commande(bdd, type_commande.value, date_service, universite_id)
         proprietaires = {plat.cree_par for plat in plats}
         if len(proprietaires) != 1:
             raise HTTPException(
@@ -155,11 +232,13 @@ def creer_commande_payee(
         commande = Commande(
             code_ticket=code_ticket,
             etudiant_id=etudiant_id,
+            universite_id=universite_id,
             type_commande=type_commande,
             date_service=date_service,
             montant_total=prix_total,
             remise_parrainage=remise,
             est_cadeau=cadeau,
+            destinataire_id=dest_id,
             destinataire_nom=dest_nom,
             destinataire_contact=dest_contact,
             message_cadeau=msg_cadeau,
@@ -193,6 +272,34 @@ def creer_commande_payee(
                 description=f"Paiement de la commande {commande.code_ticket}",
             )
         )
+        service_notification.creer_notification(
+            bdd,
+            etudiant_id,
+            "TICKET_PRET",
+            "Votre ticket est prêt",
+            f"Le paiement est confirmé. Présentez le ticket {commande.code_ticket} à la cantine.",
+            "/etudiant/tickets",
+        )
+        service_notification.creer_notification(
+            bdd,
+            personnel_id,
+            "NOUVELLE_COMMANDE",
+            "Nouvelle commande payée",
+            (
+                f"Une commande de {prix_total} FCFA (ticket {commande.code_ticket}) "
+                "attend d'être remise. Ce montant est en attente de validation dans votre solde."
+            ),
+            "/cantine/liste-attente",
+        )
+        if dest_id is not None:
+            service_notification.creer_notification(
+                bdd,
+                dest_id,
+                "TICKET_OFFERT",
+                "Un ticket vous a été offert",
+                f"Le paiement est confirmé. Votre ticket {commande.code_ticket} est disponible.",
+                "/etudiant/tickets",
+            )
         bdd.commit()
         bdd.refresh(commande)
         return commande
@@ -207,19 +314,27 @@ async def creer_commande_djamo(
     type_commande: TypeCommande,
     articles: list[tuple[int, int]],
     est_cadeau: bool = False,
+    alias_destinataire: str | None = None,
     destinataire_nom: str | None = None,
     destinataire_contact: str | None = None,
     message_cadeau: str | None = None,
     utiliser_bonus: bool = False,
 ) -> tuple[Commande, dict[str, str]]:
-    cadeau, dest_nom, dest_contact, msg_cadeau = _preparer_cadeau(
-        est_cadeau, destinataire_nom, destinataire_contact, message_cadeau
+    cadeau, dest_nom, dest_contact, msg_cadeau, dest_id = _preparer_cadeau(
+        bdd,
+        etudiant_id,
+        est_cadeau,
+        alias_destinataire,
+        destinataire_nom,
+        destinataire_contact,
+        message_cadeau,
     )
     quantites: dict[int, int] = defaultdict(int)
     for plat_id, quantite in articles:
         quantites[plat_id] += quantite
     commande_id: int
     try:
+        universite_id = _universite_etudiant_active(bdd, etudiant_id)
         liberer_reservations_expirees(bdd, configuration.delai_expiration_reservation_minutes)
         plats = list(
             bdd.scalars(
@@ -231,8 +346,13 @@ async def creer_commande_djamo(
         )
         if not plats or len(plats) != len(quantites):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Un ou plusieurs plats n'existent pas.")
+        if any(plat.universite_id != universite_id for plat in plats):
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "Tous les plats doivent appartenir à l'université de l'étudiant.",
+            )
         date_service = plats[0].date_service
-        verifier_date_commande(bdd, type_commande.value, date_service)
+        verifier_date_commande(bdd, type_commande.value, date_service, universite_id)
         proprietaires = {plat.cree_par for plat in plats}
         if len(proprietaires) != 1:
             raise HTTPException(
@@ -278,11 +398,13 @@ async def creer_commande_djamo(
         commande = Commande(
             code_ticket=None,
             etudiant_id=etudiant_id,
+            universite_id=universite_id,
             type_commande=type_commande,
             date_service=date_service,
             montant_total=prix_total,
             remise_parrainage=remise,
             est_cadeau=cadeau,
+            destinataire_id=dest_id,
             destinataire_nom=dest_nom,
             destinataire_contact=dest_contact,
             message_cadeau=msg_cadeau,
@@ -327,6 +449,14 @@ def valider_ticket(bdd: Session, code_ticket: str, personnel_id: int) -> Command
         commande = depot_commande.obtenir_par_ticket(bdd, code_ticket.strip().upper(), verrouiller=True)
         if commande is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Code ticket introuvable.")
+        personnel = bdd.get(Utilisateur, personnel_id)
+        if personnel is None or personnel.role != RoleUtilisateur.DAME_CANTINE:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Compte de cantine invalide.")
+        if (
+            personnel.universite_id is not None
+            and personnel.universite_id != commande.universite_id
+        ):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Ce ticket appartient à une autre université.")
         if commande.statut_paiement != StatutPaiement.PAYE or commande.statut != StatutCommande.EN_ATTENTE:
             raise HTTPException(
                 status.HTTP_409_CONFLICT, "Ce ticket a déjà été utilisé ou n'est pas payé."
@@ -363,6 +493,34 @@ def valider_ticket(bdd: Session, code_ticket: str, personnel_id: int) -> Command
                 description=f"Ticket {commande.code_ticket} servi",
             )
         )
+        service_notification.creer_notification(
+            bdd,
+            commande.etudiant_id,
+            "REPAS_SERVI",
+            "Repas remis",
+            f"Le ticket {commande.code_ticket} a été validé par la cantine.",
+            "/etudiant/tickets",
+        )
+        service_notification.creer_notification(
+            bdd,
+            personnel_id,
+            "SOLDE_CREDITE",
+            "Solde crédité",
+            (
+                f"Le ticket {commande.code_ticket} a été validé. "
+                f"{commande.montant_total} FCFA ont été ajoutés à votre solde disponible."
+            ),
+            "/cantine/solde",
+        )
+        if commande.destinataire_id is not None:
+            service_notification.creer_notification(
+                bdd,
+                commande.destinataire_id,
+                "REPAS_SERVI",
+                "Repas remis",
+                f"Le ticket offert {commande.code_ticket} a été validé par la cantine.",
+                "/etudiant/tickets",
+            )
         bdd.commit()
         bdd.refresh(commande)
         return commande
